@@ -1,12 +1,23 @@
-import React from 'react';
-import { ArrowUpRight, Link2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  CircleHelp,
+  FolderClosed,
+  Monitor,
+  Moon,
+  Sun,
+} from 'lucide-react';
 import type { ThemePreference } from '../shared/types.ts';
-import { ThemeSelector } from './ThemeSelector.tsx';
+import { BrandMark } from './Illustrations.tsx';
 
 interface TopBarProps {
   activeRoute: 'upload' | 'share' | 'delete';
   onNavigateHome: () => void;
+  onOpenHowItWorks: () => void;
   themePreference: ThemePreference;
+  effectiveTheme: 'light' | 'dark';
   onThemeChange: (next: ThemePreference) => void;
   wideContainer?: boolean;
 }
@@ -14,94 +25,123 @@ interface TopBarProps {
 export const TopBar: React.FC<TopBarProps> = ({
   activeRoute,
   onNavigateHome,
+  onOpenHowItWorks,
   themePreference,
+  effectiveTheme,
   onThemeChange,
   wideContainer = false,
 }) => {
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const themeRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!themeMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (themeRef.current && !themeRef.current.contains(e.target as Node)) {
+        setThemeMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setThemeMenuOpen(false);
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [themeMenuOpen]);
+
   const handleHomeClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault();
     onNavigateHome();
   };
 
   return (
-    <header className="sticky top-0 z-20 border-b border-[color-mix(in_srgb,var(--line)_78%,transparent)] bg-[color-mix(in_srgb,var(--page)_88%,transparent)] backdrop-blur-md">
-      <div
-        className={`mx-auto flex min-h-[68px] items-center justify-between gap-4 px-4 sm:gap-8 sm:px-7 ${
-          wideContainer ? 'max-w-[1460px]' : 'max-w-[1220px]'
-        }`}
-      >
-        <a
-          href="/"
-          onClick={handleHomeClick}
-          className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 text-[17px] font-bold tracking-[-0.04em] text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--green)]"
-          style={{ fontFamily: 'var(--font-display)' }}
-        >
-          <span
-            aria-hidden="true"
-            className="grid h-8 w-8 place-items-center rounded-[10px] bg-[var(--green)] text-[var(--page)] transition-transform duration-200 hover:-rotate-6"
-          >
-            <Link2 className="h-[17px] w-[17px]" strokeWidth={2.2} />
-          </span>
-          <span>
-            ZipLink<span className="text-[var(--lime)]">.</span>
-          </span>
+    <header className="topbar">
+      <div className={`topbar-inner ${wideContainer ? 'is-wide' : ''}`}>
+        <a href="/" onClick={handleHomeClick} className="brand">
+          <BrandMark />
+          <span>ZipLink</span>
         </a>
 
-        <nav
-          aria-label="Primary"
-          className="hidden md:flex items-center gap-8 text-[13px] font-medium text-[var(--muted)]"
-        >
+        <span className="brand-divider" aria-hidden="true" />
+
+        <nav aria-label="Primary" className="primary-nav">
           <a
             href="/"
             onClick={handleHomeClick}
-            className={`whitespace-nowrap shrink-0 transition-colors hover:text-[var(--ink)] hover:underline underline-offset-4 ${
-              activeRoute === 'upload' ? 'text-[var(--ink)]' : ''
-            }`}
+            className={activeRoute === 'upload' ? 'nav-active' : undefined}
           >
-            Upload
-          </a>
-          <a
-            href="/#how-it-works"
-            onClick={(e) => {
-              if (activeRoute !== 'upload') {
-                e.preventDefault();
-                onNavigateHome();
-                setTimeout(() => {
-                  document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' });
-                }, 50);
-              }
-            }}
-            className="whitespace-nowrap shrink-0 transition-colors hover:text-[var(--ink)] hover:underline underline-offset-4"
-          >
-            How it works
-          </a>
-          <a
-            href="/#limits"
-            onClick={(e) => {
-              if (activeRoute !== 'upload') {
-                e.preventDefault();
-                onNavigateHome();
-                setTimeout(() => {
-                  document.getElementById('limits')?.scrollIntoView({ behavior: 'smooth' });
-                }, 50);
-              }
-            }}
-            className="whitespace-nowrap shrink-0 transition-colors hover:text-[var(--ink)] hover:underline underline-offset-4"
-          >
-            Privacy &amp; limits
+            <FolderClosed size={16} />
+            <span>Workspace</span>
           </a>
         </nav>
 
-        <div className="flex items-center gap-2.5 shrink-0">
-          <ThemeSelector value={themePreference} onChange={onThemeChange} />
-          <button
-            type="button"
-            onClick={onNavigateHome}
-            className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-[11px] bg-[var(--green)] px-3.5 py-2 text-xs font-semibold text-[var(--page)] transition-all duration-150 hover:-translate-y-px hover:bg-[var(--green-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--green)]"
-          >
-            <span>{activeRoute === 'upload' ? 'Share a file' : 'New upload'}</span>
-            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="topbar-actions">
+          <button type="button" className="help-link" onClick={onOpenHowItWorks}>
+            <CircleHelp size={16} />
+            <span>How it works</span>
           </button>
+
+          {activeRoute !== 'upload' && (
+            <button
+              type="button"
+              onClick={onNavigateHome}
+              className="primary-button !min-h-[34px] !px-3 !py-1.5 !text-xs"
+            >
+              <span>New upload</span>
+              <ArrowUpRight size={14} />
+            </button>
+          )}
+
+          <span className="action-divider" aria-hidden="true" />
+
+          <div className="theme-control" ref={themeRef}>
+            <button
+              type="button"
+              className="theme-button"
+              title="Appearance"
+              aria-label="Choose appearance"
+              aria-haspopup="menu"
+              aria-expanded={themeMenuOpen}
+              onClick={() => setThemeMenuOpen((prev) => !prev)}
+            >
+              {themePreference === 'system' ? (
+                <Monitor size={17} />
+              ) : effectiveTheme === 'dark' ? (
+                <Moon size={17} />
+              ) : (
+                <Sun size={18} />
+              )}
+              <ChevronDown size={12} />
+            </button>
+
+            {themeMenuOpen && (
+              <div className="theme-menu" role="menu">
+                <p>APPEARANCE</p>
+                {(['light', 'dark', 'system'] as ThemePreference[]).map((opt) => {
+                  const Icon = opt === 'light' ? Sun : opt === 'dark' ? Moon : Monitor;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={themePreference === opt}
+                      onClick={() => {
+                        onThemeChange(opt);
+                        setThemeMenuOpen(false);
+                      }}
+                    >
+                      <Icon size={15} />
+                      <span>{opt[0].toUpperCase() + opt.slice(1)}</span>
+                      {themePreference === opt && <Check className="theme-check" size={14} />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </header>

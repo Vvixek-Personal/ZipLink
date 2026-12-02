@@ -269,15 +269,37 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
         cb(null, uploadTempRoot);
       },
       filename: (_req, _file, cb) => {
-        cb(null, `${crypto.randomUUID()}.zip`);
+        cb(null, `${crypto.randomUUID()}.upload`);
       },
     }),
     limits: {
       fileSize: config.maxCompressedBytes,
-      files: 1,
+      files: 30,
       fields: 5,
     },
   });
+
+  const SAFE_IMAGE_EXT = /\.(png|jpe?g|webp|gif)$/i;
+
+  function detectSafeRasterImageMime(buf: Buffer): string | null {
+    if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a) {
+      return 'image/png';
+    }
+    if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+      return 'image/jpeg';
+    }
+    if (buf.length >= 6 && buf.subarray(0, 6).toString('ascii') === 'GIF87a' || (buf.length >= 6 && buf.subarray(0, 6).toString('ascii') === 'GIF89a')) {
+      return 'image/gif';
+    }
+    if (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WEBP'
+    ) {
+      return 'image/webp';
+    }
+    return null;
+  }
 
   const uploadLimiter = options.disableRateLimit
     ? (_req: Request, _res: Response, next: NextFunction) => next()
@@ -463,12 +485,15 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
     };
   }
 
-  // Upload & extract ZIP endpoint
+  // Upload & extract ZIP / PDF / Image collection endpoint
   app.post(
     '/api/shares',
     uploadLimiter,
     (req, res, next) => {
-      upload.single('archive')(req, res, (err: unknown) => {
+      upload.fields([
+        { name: 'archive', maxCount: 1 },
+        { name: 'images', maxCount: 30 },
+      ])(req, res, (err: unknown) => {
         if (!err) {
           next();
           return;
@@ -476,7 +501,13 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
         if (err instanceof multer.MulterError) {
           if (err.code === 'LIMIT_FILE_SIZE') {
             res.status(413).json({
-              error: `Uploaded ZIP exceeds the ${formatBytes(config.maxCompressedBytes)} compressed size limit.`,
+              error: `Uploaded file exceeds the ${formatBytes(config.maxCompressedBytes)} compressed size limit.`,
+            });
+            return;
+          }
+          if (err.code === 'LIMIT_FILE_COUNT') {
+            res.status(413).json({
+              error: 'Choose up to 30 images per share.',
             });
             return;
           }
@@ -487,9 +518,15 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       });
     },
     async (req, res, next) => {
-      const uploadedFile = req.file;
-      if (!uploadedFile) {
-        res.status(400).json({ error: 'Please select a .zip archive or .pdf document to upload.' });
+      const fileMap = (req.files ?? {}) as {
+        archive?: Express.Multer.File[];
+        images?: Express.Multer.File[];
+      };
+      const uploadedFiles = [...(fileMap.archive ?? []), ...(fileMap.images ?? [])];
+      if (uploadedFiles.length === 0) {
+        res.status(400).json({
+          error: 'Please select a .zip archive, .pdf document, or image(s) to upload.',
+        });
         return;
       }
 
@@ -500,31 +537,55 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       const extractTempDir = path.join(os.tmpdir(), `ziplink-extract-${crypto.randomUUID()}`);
 
       try {
-        const archiveName = sanitizeArchiveFilename(uploadedFile.originalname || 'archive.zip');
+        const totalUploadBytes = uploadedFiles.reduce((sum, f) => sum + f.size, 0);
+        if (totalUploadBytes > config.maxCompressedBytes) {
+          res.status(413).json({
+            error: `Upload (${formatBytes(totalUploadBytes)}) exceeds the ${formatBytes(config.maxCompressedBytes)} upload size limit.`,
+          });
+          return;
+        }
+
+        const singleFile = uploadedFiles.length === 1 ? uploadedFiles[0] : null;
+        const firstArchiveName = sanitizeArchiveFilename(uploadedFiles[0].originalname || 'archive.zip');
+        let archiveName = firstArchiveName;
         let extractedFiles: TextFileContentInput[];
         let extractedBlobPaths: Map<string, string>;
         let totalExtractedBytes: number;
 
-        const looksLikePdfByName = isPdfFilename(uploadedFile.originalname || '');
-        const headHandle = await fsp.open(uploadedFile.path, 'r');
-        const headBuf = Buffer.alloc(1024);
-        const { bytesRead } = await headHandle.read(headBuf, 0, 1024, 0);
-        await headHandle.close();
-        const headerSlice = headBuf.subarray(0, bytesRead);
-        const hasPdfHeader = hasPdfMagicHeader(headerSlice);
+        const readHeadBytes = async (filePath: string, len = 1024): Promise<Buffer> => {
+          const headHandle = await fsp.open(filePath, 'r');
+          try {
+            const headBuf = Buffer.alloc(len);
+            const { bytesRead } = await headHandle.read(headBuf, 0, len, 0);
+            return headBuf.subarray(0, bytesRead);
+          } finally {
+            await headHandle.close();
+          }
+        };
 
-        if (looksLikePdfByName || hasPdfHeader) {
+        const firstHeader = await readHeadBytes(uploadedFiles[0].path, 1024);
+        const looksLikePdfByName = Boolean(singleFile && isPdfFilename(singleFile.originalname || ''));
+        const hasPdfHeader = Boolean(singleFile && hasPdfMagicHeader(firstHeader));
+        const looksLikeImageSet =
+          uploadedFiles.length > 1 ||
+          Boolean(
+            singleFile &&
+              (SAFE_IMAGE_EXT.test(singleFile.originalname || '') ||
+                detectSafeRasterImageMime(firstHeader) !== null),
+          );
+
+        if (singleFile && (looksLikePdfByName || hasPdfHeader)) {
           if (!hasPdfHeader) {
             res.status(400).json({
               error: 'The uploaded .pdf file is missing a valid %PDF- header and was rejected.',
             });
             return;
           }
-          if (uploadedFile.size === 0) {
+          if (singleFile.size === 0) {
             res.status(400).json({ error: 'The uploaded PDF file is empty.' });
             return;
           }
-          if (uploadedFile.size > config.maxExtractedBytes) {
+          if (singleFile.size > config.maxExtractedBytes) {
             res.status(413).json({
               error: `PDF exceeds the ${formatBytes(config.maxExtractedBytes)} storage limit.`,
             });
@@ -538,7 +599,7 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
 
           const sha256 = await new Promise<string>((resolve, reject) => {
             const hash = crypto.createHash('sha256');
-            const rs = fs.createReadStream(uploadedFile.path);
+            const rs = fs.createReadStream(singleFile.path);
             rs.on('data', (chunk) => hash.update(chunk));
             rs.on('error', reject);
             rs.on('end', () => resolve(hash.digest('hex')));
@@ -548,9 +609,9 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
           const pdfEntry: ShareFileEntry = {
             id: fileId,
             relativePath: safeEntryName,
-            sizeBytes: uploadedFile.size,
+            sizeBytes: singleFile.size,
             sha256,
-            originalSizeBytes: uploadedFile.size,
+            originalSizeBytes: singleFile.size,
             originalSha256: sha256,
             version: 1,
             isEdited: false,
@@ -562,11 +623,95 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
           };
 
           extractedFiles = [{ file: pdfEntry, textContent: null }];
-          extractedBlobPaths = new Map([[fileId, uploadedFile.path]]);
-          totalExtractedBytes = uploadedFile.size;
+          extractedBlobPaths = new Map([[fileId, singleFile.path]]);
+          totalExtractedBytes = singleFile.size;
+        } else if (looksLikeImageSet && !(singleFile && /\.zip$/i.test(singleFile.originalname || ''))) {
+          if (uploadedFiles.length > 30) {
+            res.status(413).json({ error: 'Choose up to 30 images per share.' });
+            return;
+          }
+          if (uploadedFiles.some((f) => f.size === 0)) {
+            res.status(400).json({ error: 'Empty files cannot be shared.' });
+            return;
+          }
+          if (totalUploadBytes > config.maxExtractedBytes) {
+            res.status(413).json({
+              error: `Images exceed the ${formatBytes(config.maxExtractedBytes)} storage limit.`,
+            });
+            return;
+          }
+
+          extractedFiles = [];
+          extractedBlobPaths = new Map();
+          totalExtractedBytes = 0;
+          const seenNames = new Set<string>();
+
+          for (const imgFile of uploadedFiles) {
+            const rawName = sanitizeArchiveFilename(imgFile.originalname || 'image.png');
+            if (!SAFE_IMAGE_EXT.test(rawName)) {
+              res.status(400).json({
+                error: 'Use a ZIP archive, PDF document, or PNG, JPG, WebP, or GIF image.',
+              });
+              return;
+            }
+            const head = await readHeadBytes(imgFile.path, 32);
+            if (!detectSafeRasterImageMime(head)) {
+              res.status(400).json({
+                error: `"${rawName}" is not a valid PNG, JPG, WebP, or GIF image.`,
+              });
+              return;
+            }
+            const pathCheck = validateArchiveEntryPath(rawName);
+            if (!pathCheck.valid || !pathCheck.normalizedPath) {
+              res.status(400).json({
+                error: 'This filename is not supported. Rename the file and try again.',
+              });
+              return;
+            }
+
+            let candidateName = pathCheck.normalizedPath;
+            let suffix = 2;
+            while (seenNames.has(candidateName)) {
+              candidateName = pathCheck.normalizedPath.replace(/(\.[^.]+)$/, `-${suffix++}$1`);
+            }
+            seenNames.add(candidateName);
+
+            const sha256 = await new Promise<string>((resolve, reject) => {
+              const hash = crypto.createHash('sha256');
+              const rs = fs.createReadStream(imgFile.path);
+              rs.on('data', (chunk) => hash.update(chunk));
+              rs.on('error', reject);
+              rs.on('end', () => resolve(hash.digest('hex')));
+            });
+
+            const fileId = crypto.randomUUID();
+            const entry: ShareFileEntry = {
+              id: fileId,
+              relativePath: candidateName,
+              sizeBytes: imgFile.size,
+              sha256,
+              originalSizeBytes: imgFile.size,
+              originalSha256: sha256,
+              version: 1,
+              isEdited: false,
+              lastModifiedAt: null,
+              isText: false,
+              isActiveContent: false,
+              includedInContextMd: false,
+              omissionReason: 'binary file',
+            };
+            extractedFiles.push({ file: entry, textContent: null });
+            extractedBlobPaths.set(fileId, imgFile.path);
+            totalExtractedBytes += imgFile.size;
+          }
+
+          if (uploadedFiles.length > 1) {
+            archiveName = `${firstArchiveName.replace(/\.[^.]+$/, '')} collection`;
+          }
         } else {
+          const zipFile = uploadedFiles[0];
           const extracted = await safelyExtractZipToTempDir({
-            zipFilePath: uploadedFile.path,
+            zipFilePath: zipFile.path,
             extractTempDir,
             limits: {
               maxExtractedBytes: config.maxExtractedBytes,
@@ -668,7 +813,9 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
         }
         next(err);
       } finally {
-        await fsp.unlink(uploadedFile.path).catch(() => undefined);
+        await Promise.all(
+          uploadedFiles.map((f) => fsp.unlink(f.path).catch(() => undefined)),
+        );
         await fsp.rm(extractTempDir, { recursive: true, force: true }).catch(() => undefined);
       }
     },
@@ -1123,6 +1270,42 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
 
   app.get('/s/:shareId/files/:fileId', readDeleteLimiter, serveFileDownload);
   app.get('/api/shares/:shareId/files/:fileId', readDeleteLimiter, serveFileDownload);
+
+  // Serve safe inline raster image preview (PNG/JPG/WebP/GIF only, never SVG or active content)
+  app.get(
+    '/api/shares/:shareId/files/:fileId/image',
+    readDeleteLimiter,
+    asyncHandler(async (req: Request, res: Response) => {
+      setPublicReadCors(res);
+      const share = await resolveActiveShareOrRespond(req.params.shareId, res);
+      if (!share) return;
+
+      const fileEntry = share.files.find((f) => f.id === req.params.fileId);
+      if (!fileEntry || !SAFE_IMAGE_EXT.test(fileEntry.relativePath)) {
+        res.status(415).json({ error: 'This file has no safe image preview.' });
+        return;
+      }
+
+      const bytes = await storage.getFileBytes(share.shareId, fileEntry.id);
+      if (!bytes) {
+        res.status(404).json({ error: 'File blob missing.' });
+        return;
+      }
+
+      const buf = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const mime = detectSafeRasterImageMime(buf);
+      if (!mime) {
+        res.status(415).json({ error: 'This file is not a valid raster image.' });
+        return;
+      }
+
+      res.setHeader('Content-Type', mime);
+      res.setHeader('Content-Length', String(buf.length));
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.send(buf);
+    }),
+  );
 
   // Serve direct context.md
   const serveContextMd = asyncHandler(async (req: Request, res: Response) => {

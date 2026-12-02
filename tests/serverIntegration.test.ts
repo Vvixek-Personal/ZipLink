@@ -865,3 +865,83 @@ test('async route errors return safe 500 JSON instead of crashing the Express se
   }
 });
 
+test('Multi-image upload serves safe raster image previews, rejects fake/SVG images, and strips private tokens from QR URLs', async () => {
+  const srv = await startTestServer();
+  const { sanitizePublicShareUrl, detectShareKind } = await import('../src/utils/qrShare.ts');
+  try {
+    // 1. SVG / active web image is rejected from image collection uploads
+    const svgForm = new FormData();
+    svgForm.append(
+      'images',
+      new Blob([Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')], {
+        type: 'image/svg+xml',
+      }),
+      'icon.svg',
+    );
+    const svgRes = await fetch(`${srv.baseUrl}/api/shares`, { method: 'POST', body: svgForm });
+    assert.equal(svgRes.status, 400);
+
+    // 2. Spoofed .png missing PNG magic header is rejected
+    const fakePngForm = new FormData();
+    fakePngForm.append(
+      'images',
+      new Blob([Buffer.from('not really a png')], { type: 'image/png' }),
+      'fake.png',
+    );
+    const fakePngRes = await fetch(`${srv.baseUrl}/api/shares`, { method: 'POST', body: fakePngForm });
+    assert.equal(fakePngRes.status, 400);
+
+    // 3. Valid PNG + JPEG multi-image upload succeeds
+    const validPng = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    ]);
+    const validJpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+
+    const imgForm = new FormData();
+    imgForm.append('images', new Blob([validPng], { type: 'image/png' }), 'photo.png');
+    imgForm.append('images', new Blob([validJpg], { type: 'image/jpeg' }), 'photo.jpg');
+    imgForm.append('expiry', '7d');
+
+    const upRes = await fetch(`${srv.baseUrl}/api/shares`, { method: 'POST', body: imgForm });
+    assert.equal(upRes.status, 201);
+    const created = (await upRes.json()) as {
+      shareId: string;
+      shareUrl: string;
+      editUrl: string;
+      deleteUrl: string;
+      archiveName: string;
+      totalFiles: number;
+    };
+    assert.equal(created.totalFiles, 2);
+    assert.equal(created.archiveName, 'photo collection');
+    assert.equal(detectShareKind(created.archiveName), 'image');
+
+    const meta = (await (
+      await fetch(`${srv.baseUrl}/api/shares/${created.shareId}`)
+    ).json()) as {
+      files: Array<{ id: string; relativePath: string }>;
+    };
+    assert.equal(meta.files.length, 2);
+
+    const pngEntry = meta.files.find((f) => f.relativePath === 'photo.png');
+    assert.ok(pngEntry);
+
+    const previewRes = await fetch(
+      `${srv.baseUrl}/api/shares/${created.shareId}/files/${pngEntry.id}/image`,
+    );
+    assert.equal(previewRes.status, 200);
+    assert.equal(previewRes.headers.get('content-type'), 'image/png');
+    assert.equal(previewRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(previewRes.headers.get('content-security-policy') || '', /sandbox/);
+
+    // 4. QR URL sanitization strips #edit= tokens and rejects /delete/ links
+    assert.equal(sanitizePublicShareUrl(created.editUrl), created.shareUrl);
+    assert.equal(sanitizePublicShareUrl(created.deleteUrl), '');
+    assert.equal(detectShareKind('release.zip'), 'archive');
+  } finally {
+    await srv.close();
+  }
+});
+
+

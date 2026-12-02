@@ -13,6 +13,8 @@ import { UploadSuccess } from './components/UploadSuccess.tsx';
 import { ShareView } from './components/ShareView.tsx';
 import { DeleteShareView } from './components/DeleteShareView.tsx';
 import { ModalDialog } from './components/ConfirmModal.tsx';
+import { BrandMark } from './components/Illustrations.tsx';
+import { InfoDialogs, type WorkspaceDialogKind } from './components/InfoDialogs.tsx';
 
 type RouteState =
   | { view: 'upload' }
@@ -58,6 +60,7 @@ export default function App() {
   const [route, setRoute] = useState<RouteState>(() => parseLocationRoute());
   const [uploadSuccess, setUploadSuccess] = useState<UploadSuccessPayload | null>(null);
   const [limits, setLimits] = useState<AppLimitsInfo | null>(null);
+  const [openDialog, setOpenDialog] = useState<WorkspaceDialogKind | null>(null);
 
   const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
     getSavedThemePreference(),
@@ -144,7 +147,6 @@ export default function App() {
     route.view === 'share' ? 'share' : route.view === 'delete' ? 'delete' : 'upload';
 
   const isShareView = route.view === 'share';
-  const containerWidthClass = isShareView ? 'max-w-[1460px]' : 'max-w-[1220px]';
 
   const activeViewKey =
     route.view === 'upload'
@@ -157,27 +159,30 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen flex flex-col text-[var(--ink)]">
+      <div className="app-shell text-[var(--ink)]">
         <TopBar
           activeRoute={activeTopBarRoute}
           onNavigateHome={handleNavigateHome}
+          onOpenHowItWorks={() => setOpenDialog('how')}
           themePreference={themePreference}
+          effectiveTheme={effectiveTheme}
           onThemeChange={setThemePreference}
           wideContainer={isShareView}
         />
 
-        <main className={`flex-1 mx-auto w-full ${containerWidthClass} px-4 py-8 sm:px-7 sm:py-12`}>
+        <main className="main-content">
           <AnimatePresence mode="wait" initial={false}>
             {route.view === 'upload' && !uploadSuccess && (
               <motion.div
                 key={activeViewKey}
-                initial={{ opacity: 0, y: 8 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
               >
                 <UploadWorkspace
                   limits={limits}
+                  onOpenDialog={setOpenDialog}
                   onUploadSuccess={(payload) => {
                     setUploadSuccess(payload);
                     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -189,10 +194,10 @@ export default function App() {
             {route.view === 'upload' && uploadSuccess && (
               <motion.div
                 key={activeViewKey}
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               >
                 <UploadSuccess
                   result={uploadSuccess}
@@ -210,10 +215,11 @@ export default function App() {
             {route.view === 'share' && (
               <motion.div
                 key={activeViewKey}
-                initial={{ opacity: 0, y: 8 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className={`viewer-container ${isShareView ? 'is-wide' : ''}`}
               >
                 <ShareView
                   shareId={route.shareId}
@@ -230,10 +236,11 @@ export default function App() {
             {route.view === 'delete' && (
               <motion.div
                 key={activeViewKey}
-                initial={{ opacity: 0, y: 8 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="workspace-container py-6"
               >
                 <DeleteShareView
                   shareId={route.shareId}
@@ -245,71 +252,62 @@ export default function App() {
           </AnimatePresence>
         </main>
 
-      <footer className="mt-auto border-t border-[var(--line)]">
-        <div
-          className={`mx-auto grid ${containerWidthClass} grid-cols-1 gap-3 px-4 py-6 text-xs text-[var(--muted)] sm:grid-cols-[1fr_auto_1fr] sm:items-center sm:px-7`}
-        >
-          <a
-            href="/"
-            onClick={(e) => {
-              e.preventDefault();
-              handleNavigateHome();
-            }}
-            className="w-fit text-sm font-bold tracking-[-0.04em] text-[var(--ink)]"
-            style={{ fontFamily: 'var(--font-display)' }}
-          >
-            ZipLink<span className="text-[var(--lime)]">.</span>
-          </a>
-
-          <span className="sm:text-center">
-            Thoughtful sharing, without the leftovers ·{' '}
-            {limits?.storageDriver === 'gcs'
-              ? 'Google Cloud Storage + Firestore'
-              : 'Isolated server storage'}
-          </span>
-
-          <a
-            href="#top"
-            onClick={(e) => {
-              e.preventDefault();
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className="inline-flex w-fit items-center gap-1 transition-colors hover:text-[var(--ink)] sm:justify-self-end"
-          >
-            <span>Back to top</span>
-            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </a>
-        </div>
-      </footer>
-
-      <ModalDialog
-        open={leavePromptOpen}
-        title="Leave with unsaved changes?"
-        onClose={() => setLeavePromptOpen(false)}
-      >
-        <div className="space-y-4 text-sm text-[var(--muted)]">
-          <p>
-            You have unsaved edits in this workspace. If you navigate away now, those unsaved
-            changes will be lost.
-          </p>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setLeavePromptOpen(false)}
-              className="rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
-            >
-              Stay in editor
-            </button>
-            <button
-              type="button"
-              onClick={performNavigateHome}
-              className="rounded-[10px] bg-[var(--danger)] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90"
-            >
-              Discard &amp; leave
-            </button>
+        <footer className="footer">
+          <div className={`footer-inner ${isShareView ? 'is-wide' : ''}`}>
+            <div className="footer-brand">
+              <BrandMark small />
+              <strong>ZipLink</strong>
+              <i aria-hidden="true" />
+              <span>A lighter file handoff.</span>
+            </div>
+            <div className="footer-links">
+              <button type="button" onClick={() => setOpenDialog('privacy')}>
+                <span>Privacy</span>
+                <ArrowUpRight size={11} />
+              </button>
+            </div>
           </div>
-        </div>
-      </ModalDialog>
+        </footer>
+
+        <InfoDialogs
+          openDialog={openDialog}
+          limits={limits}
+          onOpenDialog={setOpenDialog}
+          onClose={() => setOpenDialog(null)}
+          onImageShareSuccess={(payload) => {
+            setUploadSuccess(payload);
+            window.scrollTo({ top: 0, behavior: 'auto' });
+          }}
+        />
+
+        <ModalDialog
+          open={leavePromptOpen}
+          title="Leave with unsaved changes?"
+          onClose={() => setLeavePromptOpen(false)}
+        >
+          <div className="space-y-4 text-sm text-[var(--muted)]">
+            <p>
+              You have unsaved edits in this workspace. If you navigate away now, those unsaved
+              changes will be lost.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setLeavePromptOpen(false)}
+                className="secondary-button !min-h-[36px] !px-3.5 !text-xs"
+              >
+                Stay in editor
+              </button>
+              <button
+                type="button"
+                onClick={performNavigateHome}
+                className="rounded-[8px] bg-[var(--danger)] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90"
+              >
+                Discard &amp; leave
+              </button>
+            </div>
+          </div>
+        </ModalDialog>
       </div>
     </MotionConfig>
   );

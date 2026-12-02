@@ -2,19 +2,25 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   ExternalLink,
   Eye,
   FileWarning,
+  FolderTree,
   GitCompare,
+  Grid2X2,
   KeyRound,
   Lock,
   PanelLeftOpen,
   Pencil,
+  QrCode,
   Redo2,
   RotateCcw,
   Save,
+  Share2,
   ShieldCheck,
   Undo2,
   WrapText,
@@ -38,12 +44,14 @@ import {
   SIDEBAR_WIDTH_MIN,
   SIDEBAR_WIDTH_WIDE,
 } from '../utils/fileTree.ts';
+import { detectShareKind, SAFE_RASTER_IMAGE_EXT } from '../utils/qrShare.ts';
 import { FileTree } from './FileTree.tsx';
 import { CodeEditor, type CodeEditorHandle } from './CodeEditor.tsx';
 import { DiffViewer } from './DiffViewer.tsx';
 import { ModalDialog } from './ConfirmModal.tsx';
 import { PdfReader } from './PdfReader.tsx';
 import { ExpiryTimer } from './ExpiryTimer.tsx';
+import { QrShareModal } from './QrShareModal.tsx';
 
 interface ShareViewProps {
   shareId: string;
@@ -67,6 +75,7 @@ type PendingAction =
   | { type: 'selectContext' }
   | { type: 'selectManifest' }
   | { type: 'selectFile'; file: ShareFileEntry }
+  | { type: 'openGallery' }
   | { type: 'downloadZip' }
   | { type: 'downloadFile'; file: ShareFileEntry };
 
@@ -174,6 +183,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [galleryView, setGalleryView] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [sharingImage, setSharingImage] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('ziplink-sidebar-collapsed') === '1';
@@ -373,6 +386,11 @@ export const ShareView: React.FC<ShareViewProps> = ({
         const data = (await res.json()) as PublicShareMetadata;
         if (!cancelled) {
           setShare(data);
+          setLightboxIndex(null);
+          const allRasterImages =
+            data.files.length > 0 &&
+            data.files.every((f) => SAFE_RASTER_IMAGE_EXT.test(f.relativePath));
+          setGalleryView(allRasterImages);
           if (data.files.length === 1 && isPdfFilename(data.files[0].relativePath)) {
             setSelectedView({ kind: 'file', fileId: data.files[0].id });
           }
@@ -691,6 +709,9 @@ export const ShareView: React.FC<ShareViewProps> = ({
       case 'selectFile':
         void executeSelectFile(action.file);
         break;
+      case 'openGallery':
+        setGalleryView(true);
+        break;
       case 'downloadZip':
         triggerUrlDownload(`/s/${encodeURIComponent(shareId)}/download.zip`);
         break;
@@ -817,6 +838,59 @@ export const ShareView: React.FC<ShareViewProps> = ({
   const editedCount = share.files.filter((f) => f.isEdited).length;
   const isSinglePdfShare =
     share.files.length === 1 && isPdfFilename(share.files[0].relativePath);
+  const shareImages = share.files.filter((f) => SAFE_RASTER_IMAGE_EXT.test(f.relativePath));
+  const isImageOnlyShare = shareImages.length > 0 && shareImages.length === share.files.length;
+  const shareKind = detectShareKind(share.archiveName, share.files);
+
+  useEffect(() => {
+    if (lightboxIndex === null || shareImages.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') {
+        setLightboxIndex((curr) =>
+          curr === null ? null : (curr + 1) % shareImages.length,
+        );
+      } else if (e.key === 'ArrowLeft') {
+        setLightboxIndex((curr) =>
+          curr === null ? null : (curr - 1 + shareImages.length) % shareImages.length,
+        );
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxIndex, shareImages.length]);
+
+  const imagePreviewUrl = (fileId: string) =>
+    `/api/shares/${encodeURIComponent(share.shareId)}/files/${encodeURIComponent(fileId)}/image`;
+
+  const handleWebShareImage = async () => {
+    if (lightboxIndex === null || !shareImages[lightboxIndex] || sharingImage) return;
+    const imgEntry = shareImages[lightboxIndex];
+    setSharingImage(true);
+    try {
+      const dlUrl = `/s/${encodeURIComponent(share.shareId)}/files/${encodeURIComponent(imgEntry.id)}`;
+      if (!navigator.canShare) {
+        triggerUrlDownload(dlUrl);
+        return;
+      }
+      const response = await fetch(imagePreviewUrl(imgEntry.id));
+      if (!response.ok) throw new Error('Image fetch failed');
+      const blob = await response.blob();
+      const fileObj = new File(
+        [blob],
+        imgEntry.relativePath.split('/').pop() || 'image.png',
+        { type: blob.type },
+      );
+      if (navigator.canShare({ files: [fileObj] })) {
+        await navigator.share({ title: share.archiveName, files: [fileObj] });
+      } else {
+        await triggerCopy('shareLink', publicShareUrl);
+      }
+    } catch {
+      // User canceled native share or browser blocked Web Share API
+    } finally {
+      setSharingImage(false);
+    }
+  };
 
   return (
     <div className="space-y-7 animate-ziplink-rise">
@@ -825,7 +899,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
         <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
           <div className="space-y-1.5 min-w-0">
             <p className="font-mono text-[11px] font-medium tracking-[0.11em] text-[var(--green)]">
-              {canEdit ? 'Owner workspace' : 'Unlisted share'}
+              {canEdit ? 'Owner workspace' : isImageOnlyShare ? 'Image collection' : 'Unlisted share'}
             </p>
             <h1
               className="text-[clamp(28px,3.8vw,42px)] font-semibold tracking-[-0.055em] leading-[1.1] text-[var(--ink)] break-all"
@@ -839,7 +913,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
               </span>
               <span aria-hidden="true">·</span>
               <span>{formatBytes(share.totalExtractedBytes)}</span>
-              {!isSinglePdfShare && (
+              {!isSinglePdfShare && !isImageOnlyShare && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span>{share.contextIncludedCount} in context.md</span>
@@ -873,7 +947,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {!canEdit && !isSinglePdfShare && (
+            {!canEdit && !isSinglePdfShare && !isImageOnlyShare && (
               <button
                 type="button"
                 onClick={() => {
@@ -886,6 +960,14 @@ export const ShareView: React.FC<ShareViewProps> = ({
                 <span>Unlock editing</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setQrModalOpen(true)}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border border-[var(--blue-border)] bg-[var(--tint)] px-3.5 text-xs font-semibold text-[var(--blue-text)] transition-colors hover:border-[var(--blue)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)]"
+            >
+              <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>QR code</span>
+            </button>
             <button
               type="button"
               onClick={() => void triggerCopy('shareLink', publicShareUrl)}
@@ -903,20 +985,28 @@ export const ShareView: React.FC<ShareViewProps> = ({
                 </>
               )}
             </button>
-            <a
-              href={`/s/${encodeURIComponent(share.shareId)}/context.md?download=1`}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--line-strong)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)]"
-            >
-              <Download className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
-              <span>Download context.md</span>
-            </a>
+            {!isImageOnlyShare && (
+              <a
+                href={`/s/${encodeURIComponent(share.shareId)}/context.md?download=1`}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--line-strong)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)]"
+              >
+                <Download className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
+                <span>Download context.md</span>
+              </a>
+            )}
             <button
               type="button"
               onClick={() => guardedAction({ type: 'downloadZip' })}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] bg-[var(--green)] px-4 text-xs font-semibold text-[var(--page)] transition-colors hover:bg-[var(--green-hover)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)]"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{editedCount > 0 ? 'Download edited ZIP' : 'Download ZIP'}</span>
+              <span>
+                {editedCount > 0
+                  ? 'Download edited ZIP'
+                  : isImageOnlyShare
+                    ? 'Download all ZIP'
+                    : 'Download ZIP'}
+              </span>
             </button>
           </div>
         </div>
@@ -968,13 +1058,66 @@ export const ShareView: React.FC<ShareViewProps> = ({
         </AnimatePresence>
       </div>
 
-      {/* Unified split browser frame */}
-      <div
-        data-testid="share-workspace-layout"
-        data-sidebar-collapsed={sidebarCollapsed ? 'true' : 'false'}
-        data-sidebar-width={sidebarWidth}
-        className="flex min-h-[580px] flex-col overflow-hidden rounded-[20px] border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)] lg:flex-row lg:items-stretch"
-      >
+      {/* View switcher when archive/collection contains safe raster images */}
+      {shareImages.length > 0 && (
+        <div className="gallery-tabs">
+          <button
+            type="button"
+            className={galleryView ? 'active' : undefined}
+            onClick={() => guardedAction({ type: 'openGallery' })}
+          >
+            <Grid2X2 size={14} />
+            <span>Image gallery ({shareImages.length})</span>
+          </button>
+          <button
+            type="button"
+            className={!galleryView ? 'active' : undefined}
+            onClick={() => setGalleryView(false)}
+          >
+            <FolderTree size={14} />
+            <span>File explorer</span>
+          </button>
+        </div>
+      )}
+
+      {galleryView && shareImages.length > 0 ? (
+        <div className="gallery-grid">
+          {shareImages.map((imgEntry, idx) => (
+            <article className="gallery-card" key={imgEntry.id}>
+              <button
+                type="button"
+                onClick={() => setLightboxIndex(idx)}
+                aria-label={`View ${imgEntry.relativePath}`}
+              >
+                <img
+                  src={imagePreviewUrl(imgEntry.id)}
+                  alt={imgEntry.relativePath}
+                  loading={idx > 2 ? 'lazy' : 'eager'}
+                />
+              </button>
+              <div>
+                <div className="min-w-0">
+                  <h3>{imgEntry.relativePath}</h3>
+                  <span className="image-size">{formatBytes(imgEntry.sizeBytes)}</span>
+                </div>
+                <a
+                  href={`/s/${encodeURIComponent(share.shareId)}/files/${encodeURIComponent(imgEntry.id)}`}
+                  download
+                  aria-label={`Download ${imgEntry.relativePath}`}
+                >
+                  <Download size={16} />
+                </a>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <div
+          data-testid="share-workspace-layout"
+          data-sidebar-collapsed={sidebarCollapsed ? 'true' : 'false'}
+          data-sidebar-width={sidebarWidth}
+          className="flex min-h-[580px] flex-col overflow-hidden rounded-[20px] border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)] lg:flex-row lg:items-stretch"
+        >
         <AnimatePresence initial={false}>
           {!sidebarCollapsed && (
             <motion.div
@@ -1721,7 +1864,8 @@ export const ShareView: React.FC<ShareViewProps> = ({
             </motion.div>
           )}
         </section>
-      </div>
+        </div>
+      )}
 
       {/* Modal: Unsaved changes confirmation (switch file/view or download) */}
       <ModalDialog
@@ -1885,6 +2029,87 @@ export const ShareView: React.FC<ShareViewProps> = ({
             </button>
           </div>
         </form>
+      </ModalDialog>
+
+      {/* Modal: QR code & share card for this ZIP / PDF / Image share */}
+      <QrShareModal
+        open={qrModalOpen}
+        onClose={() => setQrModalOpen(false)}
+        shareUrl={publicShareUrl}
+        archiveName={share.archiveName}
+        totalFiles={share.totalFiles}
+        totalBytes={share.totalExtractedBytes}
+        kind={shareKind}
+        expiresAt={share.expiresAt}
+      />
+
+      {/* Modal: Image gallery lightbox */}
+      <ModalDialog
+        open={lightboxIndex !== null && Boolean(shareImages[lightboxIndex])}
+        title={
+          lightboxIndex !== null && shareImages[lightboxIndex]
+            ? shareImages[lightboxIndex].relativePath
+            : 'Image preview'
+        }
+        onClose={() => setLightboxIndex(null)}
+        maxWidthClass="max-w-3xl"
+      >
+        {lightboxIndex !== null && shareImages[lightboxIndex] && (
+          <div>
+            <p className="eyebrow">IMAGE PREVIEW</p>
+            <img
+              className="lightbox-image"
+              src={imagePreviewUrl(shareImages[lightboxIndex].id)}
+              alt={shareImages[lightboxIndex].relativePath}
+            />
+            <div className="lightbox-controls">
+              <div>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Previous image"
+                  onClick={() =>
+                    setLightboxIndex((lightboxIndex - 1 + shareImages.length) % shareImages.length)
+                  }
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <span>
+                  {lightboxIndex + 1} / {shareImages.length}
+                </span>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Next image"
+                  onClick={() => setLightboxIndex((lightboxIndex + 1) % shareImages.length)}
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+              <div>
+                <a
+                  className="secondary-button !min-h-[34px] !px-3 !text-xs"
+                  href={`/s/${encodeURIComponent(share.shareId)}/files/${encodeURIComponent(
+                    shareImages[lightboxIndex].id,
+                  )}`}
+                  download
+                >
+                  <Download size={14} />
+                  <span>Download</span>
+                </a>
+                <button
+                  type="button"
+                  className="secondary-button !min-h-[34px] !px-3 !text-xs"
+                  disabled={sharingImage}
+                  onClick={() => void handleWebShareImage()}
+                >
+                  <Share2 size={14} />
+                  <span>Share image</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </ModalDialog>
 
       <div aria-live="polite" className="sr-only">
