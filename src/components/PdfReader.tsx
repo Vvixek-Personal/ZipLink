@@ -1,3 +1,4 @@
+import LoadingState from './LoadingState.tsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   getDocument,
@@ -773,11 +774,12 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
     return (
       <div className="p-8 space-y-4" aria-busy="true" aria-label="Loading PDF document">
         <div className="space-y-1">
-          <div className="text-sm font-semibold text-[var(--ink)]">
-            {loadingPhase === 'fetching'
-              ? 'Loading PDF bytes into browser...'
-              : 'Parsing PDF structure in browser...'}
-          </div>
+          <LoadingState
+            variant="Orbit"
+            label={loadingPhase === 'fetching'
+              ? 'Loading PDF bytes into browser…'
+              : 'Parsing PDF structure in browser…'}
+          />
           <div className="font-mono text-xs tabular-nums text-[var(--muted)]">
             {formatBytes(downloadProgress.loaded)} / {formatBytes(downloadProgress.total)} ({pct}%)
           </div>
