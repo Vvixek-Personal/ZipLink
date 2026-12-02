@@ -1,5 +1,19 @@
 import React, { useId, useRef, useState } from 'react';
-import { Upload, AlertTriangle, FileArchive, FileText, ShieldAlert, Check } from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowUpRight,
+  ChevronDown,
+  Clock3,
+  CloudUpload,
+  FileArchive,
+  FileText,
+  Link2,
+  LoaderCircle,
+  ShieldAlert,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import type {
   AppLimitsInfo,
   ExpiryOption,
@@ -23,6 +37,7 @@ const EXPIRY_CHOICES: Array<{ value: ExpiryOption; label: string; detail: string
 
 export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUploadSuccess }) => {
   const fileInputId = useId();
+  const expirySelectId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -170,63 +185,41 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
     !isUploading &&
     (sensitiveWarnings.length === 0 || confirmedSensitiveUpload);
 
+  const selectedIsPdf = selectedFile ? isPdfFilename(selectedFile.name) : false;
+
   return (
-    <div className="space-y-14">
-      <section className="grid gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:items-start">
-        <div className="space-y-5">
+    <div>
+      {/* Centered minimal hero + single elevated upload workspace */}
+      <section className="mx-auto max-w-[820px] pt-4 sm:pt-8 text-center animate-ziplink-rise">
+        <div className="space-y-3">
+          <p className="font-mono text-[11px] font-medium tracking-[0.12em] text-[var(--green)]">
+            A lighter file handoff
+          </p>
           <h1
-            className="text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-4xl lg:text-[42px] lg:leading-[1.12]"
+            className="mx-auto font-bold tracking-[-0.06em] text-[var(--ink)] text-[clamp(56px,10vw,96px)] leading-[0.98]"
+            style={{ fontFamily: 'var(--font-display)', textWrap: 'balance' }}
+          >
+            Zip<span className="font-medium">Link</span>
+            <span className="text-[var(--lime)]">.</span>
+          </h1>
+          <p
+            className="mx-auto max-w-[490px] text-[15px] sm:text-[17px] leading-[1.65] text-[var(--muted)]"
             style={{ textWrap: 'balance' }}
           >
-            Turn any ZIP or PDF into an expiring share page, editor &amp; reader
-          </h1>
-          <p className="max-w-2xl text-base leading-relaxed text-slate-600 dark:text-slate-300">
-            Upload a ZIP archive or PDF document into an unlisted, expiring web workspace with
-            syntax-highlighted code editing, owner diffs, browser-side PDF reading, image export,
-            optional local OCR, and a deterministic{' '}
-            <code className="font-mono text-sm text-slate-800 dark:text-slate-200">context.md</code>.
+            Turn a ZIP archive or PDF into a clean, temporary link anyone can browse, inspect, and export.
           </p>
-
-          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-            <div className="font-semibold text-slate-900 dark:text-slate-100">Before you upload</div>
-            <ul className="space-y-2 leading-relaxed text-slate-600 dark:text-slate-300">
-              <li>
-                <strong className="font-medium text-slate-900 dark:text-slate-100">
-                  Public links are read-only:
-                </strong>{' '}
-                Anyone with the share URL can browse and download files, while editing requires the
-                separate private owner edit token generated on upload.
-              </li>
-              <li>
-                <strong className="font-medium text-slate-900 dark:text-slate-100">
-                  AI link compatibility:
-                </strong>{' '}
-                A share URL only works in AI tools that support opening external URLs. Otherwise,
-                copy or download <code className="font-mono text-xs">context.md</code> directly.
-              </li>
-              <li>
-                <strong className="font-medium text-slate-900 dark:text-slate-100">
-                  No malware scanning:
-                </strong>{' '}
-                ZipLink validates archive structure and enforces strict extraction limits, but does
-                not run antivirus or malware scans on uploaded files.
-              </li>
-            </ul>
-          </div>
         </div>
 
-        <form
-          onSubmit={handleUploadSubmit}
-          className="rounded-xl border border-slate-200 bg-white p-6 space-y-6 dark:border-slate-800 dark:bg-slate-900"
-          aria-label="Upload ZIP archive or PDF document"
+        <section
+          id="upload"
+          aria-label="Create an expiring file share"
+          className="mx-auto mt-9 max-w-[720px]"
         >
-          <div>
-            <label
-              htmlFor={fileInputId}
-              className="block text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2"
-            >
-              1. Choose ZIP archive or PDF document
-            </label>
+          <form
+            onSubmit={handleUploadSubmit}
+            aria-label="Upload ZIP archive or PDF document"
+            className="rounded-[23px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:p-5 text-left shadow-[var(--shadow)]"
+          >
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -234,11 +227,11 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
               }}
               onDragLeave={() => setIsDragging(false)}
               onDrop={handleDrop}
-              className={`rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
+              className={`relative grid min-h-[224px] place-items-center overflow-hidden rounded-[15px] border border-dashed p-5 transition-colors duration-150 ${
                 isDragging
-                  ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40'
-                  : 'border-slate-300 bg-slate-50/60 hover:border-slate-400 dark:border-slate-700 dark:bg-slate-950/60 dark:hover:border-slate-600'
-              }`}
+                  ? 'border-[var(--green)] bg-[var(--green-soft)]'
+                  : 'border-[var(--line-strong)] bg-[var(--soft)] hover:border-[var(--green)]'
+              } ${isUploading ? 'border-solid' : ''}`}
             >
               <input
                 ref={fileInputRef}
@@ -247,284 +240,388 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
                 accept=".zip,.pdf,application/zip,application/x-zip-compressed,application/pdf"
                 disabled={isUploading}
                 tabIndex={-1}
-                aria-hidden="true"
+                aria-label="Choose a ZIP archive or PDF document"
                 onChange={(e) => {
                   const file = e.target.files?.[0] ?? null;
                   void handleFileSelection(file);
+                  e.currentTarget.value = '';
                 }}
                 className="sr-only"
               />
 
-              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                {selectedFile ? (
-                  isPdfFilename(selectedFile.name) ? (
-                    <FileText className="h-5 w-5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
-                  ) : (
-                    <FileArchive className="h-5 w-5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
-                  )
-                ) : (
-                  <Upload className="h-5 w-5" aria-hidden="true" />
-                )}
-              </div>
-
               {selectedFile ? (
-                <div className="mt-3 space-y-1">
-                  <div className="font-medium text-slate-900 dark:text-slate-100 break-all">
-                    {selectedFile.name}
+                <div className="flex w-full max-w-[480px] items-center gap-4">
+                  <span
+                    aria-hidden="true"
+                    className="grid h-12 w-12 shrink-0 place-items-center rounded-[14px] border border-[var(--line)] bg-[var(--surface)] text-[var(--green)]"
+                  >
+                    {selectedIsPdf ? (
+                      <FileText className="h-5 w-5" />
+                    ) : (
+                      <FileArchive className="h-5 w-5" />
+                    )}
+                  </span>
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div
+                      title={selectedFile.name}
+                      className="truncate text-sm font-semibold text-[var(--ink)]"
+                    >
+                      {selectedFile.name}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] tabular-nums text-[var(--muted)]">
+                      <span>{selectedIsPdf ? 'PDF document' : 'ZIP archive'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{formatBytes(selectedFile.size)}</span>
+                      {!selectedIsPdf && inspectedCount !== null && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {inspectedCount} {inspectedCount === 1 ? 'file' : 'files'}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    {!isUploading && (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="text-xs font-medium text-[var(--green)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--green)]"
+                      >
+                        Choose a different file
+                      </button>
+                    )}
                   </div>
-                  <div className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
-                    {formatBytes(selectedFile.size)}
-                    {isPdfFilename(selectedFile.name)
-                      ? ' · PDF document (read-only PDF reader)'
-                      : inspectedCount !== null
-                        ? ` · ${inspectedCount} files detected`
-                        : ''}
-                  </div>
-                  <div className="pt-2">
+
+                  {!isUploading && (
                     <button
                       type="button"
-                      disabled={isUploading}
-                      onClick={() => fileInputRef.current?.click()}
-                      className="text-sm font-medium text-blue-700 hover:text-blue-800 hover:underline dark:text-blue-400 dark:hover:text-blue-300 focus-visible:outline-2 focus-visible:outline-blue-600"
+                      aria-label="Remove selected file"
+                      onClick={() => {
+                        setSelectedFile(null);
+                        setSensitiveWarnings([]);
+                        setInvalidEntries([]);
+                        setInspectedCount(null);
+                        setErrorMessage(null);
+                      }}
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] border border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)] focus-visible:outline-2 focus-visible:outline-[var(--green)]"
                     >
-                      Choose a different file
+                      <X className="h-4 w-4" aria-hidden="true" />
                     </button>
-                  </div>
+                  )}
                 </div>
               ) : (
-                <div className="mt-3 space-y-2">
-                  <p className="text-sm text-slate-700 dark:text-slate-300">
-                    Drag and drop a <code className="font-mono text-xs">.zip</code> or{' '}
-                    <code className="font-mono text-xs">.pdf</code> file here, or
-                  </p>
-                  <button
-                    type="button"
-                    disabled={isUploading}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-blue-600"
+                <button
+                  type="button"
+                  disabled={isUploading}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex min-h-[180px] w-full flex-col items-center justify-center rounded-[12px] p-2 text-center text-[var(--ink)] cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--green)]"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="mb-4 grid h-[52px] w-[52px] place-items-center rounded-[16px] border border-[color-mix(in_srgb,var(--lime)_45%,var(--line))] bg-[var(--green-soft)] text-[var(--green)] transition-transform duration-150"
                   >
-                    Browse files
-                  </button>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                    Max {formatBytes(maxCompressedBytes)} upload · {formatBytes(maxExtractedBytes)} extracted · {maxEntryCount} entries
-                  </p>
+                    <CloudUpload className="h-6 w-6" strokeWidth={1.7} />
+                  </span>
+                  <span
+                    className="text-[17px] font-semibold tracking-[-0.03em] text-[var(--ink)]"
+                    style={{ fontFamily: 'var(--font-display)' }}
+                  >
+                    Drop your file here
+                  </span>
+                  <span className="mt-1.5 text-xs text-[var(--muted)]">
+                    or{' '}
+                    <span className="font-semibold text-[var(--green)] underline decoration-[color-mix(in_srgb,var(--green)_38%,transparent)] underline-offset-3">
+                      browse from your computer
+                    </span>
+                  </span>
+                  <span className="mt-3.5 font-mono text-[11px] tabular-nums text-[var(--muted)]">
+                    ZIP or PDF · up to {formatBytes(maxCompressedBytes)} · {maxEntryCount} entries max
+                  </span>
+                </button>
+              )}
+
+              {isUploading && (
+                <div aria-live="polite" className="mt-4 w-full max-w-[480px] space-y-2">
+                  <div className="flex items-center justify-between font-mono text-[11px] tabular-nums text-[var(--muted)]">
+                    <span>
+                      {uploadPhase === 'processing'
+                        ? 'Validating and extracting on server...'
+                        : 'Uploading archive...'}
+                    </span>
+                    <span>{uploadPhase === 'processing' ? 'Almost there' : `${uploadPercent}%`}</span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--line)]">
+                    <div
+                      className="h-full rounded-full bg-[var(--lime)] transition-[width] duration-150"
+                      style={{ width: `${Math.max(uploadPercent, 4)}%` }}
+                    />
+                  </div>
                 </div>
               )}
             </div>
-          </div>
 
-          {invalidEntries.length > 0 && (
-            <div
-              role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-900 space-y-1 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
-            >
-              <div className="font-semibold flex items-center gap-2">
-                <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-                Unsafe paths detected in archive
-              </div>
-              <p className="text-red-800 dark:text-red-300">
-                This archive contains unsafe entry paths (such as <code className="font-mono text-xs">../</code> or absolute paths) and will be rejected on upload.
-              </p>
-            </div>
-          )}
-
-          {sensitiveWarnings.length > 0 && (
-            <div
-              role="region"
-              aria-label="Sensitive file warning"
-              className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-3 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200"
-            >
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
-                <div className="space-y-1">
-                  <div className="font-semibold">
-                    Likely sensitive files detected ({sensitiveWarnings.length})
-                  </div>
-                  <p className="text-amber-900 dark:text-amber-300 leading-relaxed">
-                    Anyone with the share link will be able to read and download these files.
-                    Consider removing them from your ZIP before uploading.
+            {invalidEntries.length > 0 && (
+              <div
+                role="alert"
+                className="mt-3 flex items-start gap-2.5 rounded-[12px] border border-[color-mix(in_srgb,var(--danger)_30%,var(--line))] bg-[var(--danger-soft)] p-3.5 text-xs text-[var(--danger)]"
+              >
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <div className="space-y-0.5">
+                  <div className="font-semibold">Unsafe paths detected in archive</div>
+                  <p>
+                    This archive contains unsafe entry paths (such as{' '}
+                    <code className="font-mono">../</code> or absolute paths) and will be rejected on
+                    upload.
                   </p>
                 </div>
               </div>
+            )}
 
-              <ul className="max-h-32 overflow-y-auto rounded-md border border-amber-200 bg-white/80 px-3 py-2 space-y-1 font-mono text-xs text-amber-950 dark:border-amber-800/60 dark:bg-slate-950/80 dark:text-amber-200">
-                {sensitiveWarnings.map((w) => (
-                  <li key={w.relativePath} className="truncate" title={`${w.relativePath}: ${w.reason}`}>
-                    {w.relativePath} — {w.reason}
-                  </li>
-                ))}
-              </ul>
+            {sensitiveWarnings.length > 0 && (
+              <div
+                role="region"
+                aria-label="Sensitive file warning"
+                className="mt-3 space-y-3 rounded-[12px] border border-[color-mix(in_srgb,var(--amber)_35%,var(--line))] bg-[var(--amber-soft)] p-4 text-xs text-[var(--ink)]"
+              >
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[var(--amber)]"
+                    aria-hidden="true"
+                  />
+                  <div className="space-y-1">
+                    <div className="font-semibold">
+                      Likely sensitive files detected ({sensitiveWarnings.length})
+                    </div>
+                    <p className="leading-relaxed text-[var(--muted)]">
+                      Anyone with the share link can read and download these files. Consider
+                      removing them before uploading.
+                    </p>
+                  </div>
+                </div>
 
-              <p className="text-xs text-amber-900 dark:text-amber-300">
-                Note: This warning only checks common filenames (such as <code className="font-mono">.env</code>, private keys, and credential files). It is not a complete secrets scan.
-              </p>
+                <ul className="max-h-28 overflow-y-auto rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-2 space-y-1 font-mono text-[11px] text-[var(--ink)]">
+                  {sensitiveWarnings.map((w) => (
+                    <li key={w.relativePath} className="truncate" title={`${w.relativePath}: ${w.reason}`}>
+                      {w.relativePath} — {w.reason}
+                    </li>
+                  ))}
+                </ul>
 
-              <label className="flex items-start gap-2.5 cursor-pointer select-none pt-1">
-                <input
-                  type="checkbox"
-                  checked={confirmedSensitiveUpload}
-                  onChange={(e) => setConfirmedSensitiveUpload(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-amber-400 text-blue-700 focus:ring-blue-600"
-                />
-                <span className="text-xs font-medium text-amber-950 dark:text-amber-100">
-                  I understand these files will be accessible via the unlisted share URL and want to publish anyway.
-                </span>
-              </label>
-            </div>
-          )}
+                <label className="flex cursor-pointer select-none items-start gap-2.5 pt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={confirmedSensitiveUpload}
+                    onChange={(e) => setConfirmedSensitiveUpload(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-[var(--line-strong)] accent-[var(--green)]"
+                  />
+                  <span className="font-medium text-[var(--ink)]">
+                    I understand these files will be readable via the unlisted share URL and want to
+                    publish anyway.
+                  </span>
+                </label>
+              </div>
+            )}
 
-          <fieldset>
-            <legend className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">
-              2. Link expiration
-            </legend>
-            <div className="grid grid-cols-3 gap-2">
-              {EXPIRY_CHOICES.map((choice) => {
-                const selected = expiry === choice.value;
-                return (
-                  <button
-                    key={choice.value}
-                    type="button"
+            {errorMessage && (
+              <div
+                role="alert"
+                className="mt-3 flex items-start gap-2 rounded-[11px] border border-[color-mix(in_srgb,var(--danger)_30%,var(--line))] bg-[var(--danger-soft)] px-3.5 py-2.5 text-xs text-[var(--danger)]"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
+
+            <div className="mt-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)]">
+              <div className="min-w-0 space-y-1.5">
+                <label
+                  htmlFor={expirySelectId}
+                  className="block pl-0.5 font-mono text-[10px] font-medium tracking-[0.09em] text-[var(--muted)]"
+                >
+                  Link expiry
+                </label>
+                <div className="relative flex h-[49px] items-center gap-2.5 rounded-[12px] border border-[var(--line)] bg-[var(--surface-raised)] px-3 text-[var(--muted)] focus-within:border-[var(--green)]">
+                  <Clock3 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <select
+                    id={expirySelectId}
+                    value={expiry}
                     disabled={isUploading}
-                    aria-pressed={selected}
-                    onClick={() => setExpiry(choice.value)}
-                    className={`rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-blue-600 ${
-                      selected
-                        ? 'border-blue-700 bg-blue-50 text-blue-950 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-100'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-                    }`}
+                    onChange={(e) => setExpiry(e.target.value as ExpiryOption)}
+                    className="h-full w-full appearance-none bg-transparent pr-6 text-[13px] font-medium text-[var(--ink)] outline-none cursor-pointer disabled:cursor-wait"
                   >
-                    <div className="flex items-center justify-between gap-1 text-sm font-semibold">
-                      <span className="whitespace-nowrap">{choice.label}</span>
-                      {selected && <Check className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />}
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 leading-tight">
-                      {choice.detail}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
+                    {EXPIRY_CHOICES.map((c) => (
+                      <option key={c.value} value={c.value} className="bg-[var(--surface)] text-[var(--ink)]">
+                        {c.label} — {c.detail}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    className="pointer-events-none absolute right-3 h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                </div>
+              </div>
 
-          {isUploading && (
-            <div aria-live="polite" className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-700 dark:bg-slate-950">
-              <div className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300">
+              <button
+                type="submit"
+                disabled={!canPublish}
+                className="inline-flex min-h-[49px] w-full items-center justify-center gap-2 rounded-[12px] bg-[var(--green)] px-4 text-[13px] font-semibold text-[var(--page)] transition-all duration-150 hover:-translate-y-px hover:bg-[var(--green-hover)] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--green)]"
+              >
+                {isUploading ? (
+                  <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Link2 className="h-4 w-4" aria-hidden="true" />
+                )}
                 <span>
-                  {uploadPhase === 'processing'
-                    ? 'Validating and extracting archive on server...'
-                    : 'Uploading ZIP archive...'}
+                  {isUploading
+                    ? uploadPhase === 'processing'
+                      ? 'Preparing share...'
+                      : 'Uploading...'
+                    : 'Create share link'}
                 </span>
-                <span className="font-mono tabular-nums">{uploadPercent}%</span>
-              </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                <div
-                  className="h-full bg-blue-700 dark:bg-blue-500 transition-[width] duration-150"
-                  style={{ width: `${uploadPercent}%` }}
-                />
-              </div>
+                {!isUploading && <ArrowUpRight className="h-4 w-4" aria-hidden="true" />}
+              </button>
             </div>
-          )}
 
-          {errorMessage && (
-            <div
-              role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
-            >
-              {errorMessage}
-            </div>
-          )}
+            <p className="mt-4 flex items-center justify-center gap-2 text-center text-[11px] leading-relaxed text-[var(--muted)]">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[var(--lime)]" aria-hidden="true" />
+              <span>
+                Unlisted by default. No account needed. Read-only for visitors; owner editing uses a
+                private token.
+              </span>
+            </p>
+          </form>
+        </section>
 
-          <button
-            type="submit"
-            disabled={!canPublish}
-            className="w-full rounded-lg bg-blue-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 dark:bg-blue-600 dark:hover:bg-blue-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+        <p className="mx-auto mt-5 max-w-[540px] text-xs leading-relaxed text-[var(--muted)]">
+          Files validate on the server and expire automatically. Note: ZipLink checks archive structure
+          and limits rather than running antivirus scans.
+        </p>
+      </section>
+
+      {/* How it works — clean hairline editorial triad */}
+      <section id="how-it-works" className="mt-24 border-t border-[var(--line)] py-16 sm:py-20">
+        <div className="mx-auto mb-12 max-w-[590px] text-center">
+          <p className="font-mono text-[11px] font-medium tracking-[0.11em] text-[var(--green)]">
+            Three small steps
+          </p>
+          <h2
+            className="mt-3 text-[clamp(28px,4vw,39px)] font-semibold tracking-[-0.055em] leading-[1.15] text-[var(--ink)]"
+            style={{ textWrap: 'balance' }}
           >
-            {isUploading ? 'Processing...' : 'Create share link'}
-          </button>
-        </form>
-      </section>
-
-      <section id="how-it-works" className="border-t border-slate-200 pt-10 space-y-6 dark:border-slate-800">
-        <div className="max-w-2xl space-y-2">
-          <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            How ZipLink works
+            A better way to hand things over.
           </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            Deterministic server-side extraction and versioned editing with no external sign-in required.
+          <p
+            className="mt-2.5 text-sm leading-[1.7] text-[var(--muted)]"
+            style={{ textWrap: 'balance' }}
+          >
+            Everything stays together, easy to explore, edit safely, and ready for humans or AI tools.
           </p>
         </div>
 
-        <div className="grid gap-6 md:grid-cols-3">
-          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-2 dark:border-slate-800 dark:bg-slate-900">
-            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              01. Safe server extraction
-            </div>
-            <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              Archives are streamed inside an isolated temporary directory. Malformed, encrypted,
-              symlinked, or traversal-containing ZIPs are rejected immediately.
+        <div className="grid gap-8 md:grid-cols-3">
+          <article className="border-t border-[var(--line-strong)] pt-5">
+            <span className="font-mono text-[11px] tracking-[0.08em] text-[var(--muted)]">
+              01 · Upload
+            </span>
+            <h3 className="mt-4 text-[17px] font-semibold tracking-[-0.03em] text-[var(--ink)]">
+              Drop in a ZIP or PDF.
+            </h3>
+            <p className="mt-2 max-w-[300px] text-[13px] leading-[1.7] text-[var(--muted)]">
+              Archives extract inside an isolated directory with path-traversal and ZIP-bomb checks.
             </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-2 dark:border-slate-800 dark:bg-slate-900">
-            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              02. Code viewer, editor &amp; diffs
-            </div>
-            <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              View files with syntax highlighting and line numbers. Owners can edit, compare diffs
-              against saved or original versions, restore originals, and download an updated ZIP.
+          </article>
+
+          <article className="border-t border-[var(--line-strong)] pt-5">
+            <span className="font-mono text-[11px] tracking-[0.08em] text-[var(--muted)]">
+              02 · Explore
+            </span>
+            <h3 className="mt-4 text-[17px] font-semibold tracking-[-0.03em] text-[var(--ink)]">
+              Inspect, edit &amp; read PDFs.
+            </h3>
+            <p className="mt-2 max-w-[300px] text-[13px] leading-[1.7] text-[var(--muted)]">
+              Syntax-highlighted code viewing, owner diffs, browser-side PDF reading, image export,
+              and local OCR.
             </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-2 dark:border-slate-800 dark:bg-slate-900">
-            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              03. Automatic expiration
-            </div>
-            <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              Files, saved edits, and original snapshots are stored under generated internal IDs and
-              permanently removed on expiration or one-time delete.
+          </article>
+
+          <article className="border-t border-[var(--line-strong)] pt-5">
+            <span className="font-mono text-[11px] tracking-[0.08em] text-[var(--muted)]">
+              03 · Share
+            </span>
+            <h3 className="mt-4 text-[17px] font-semibold tracking-[-0.03em] text-[var(--ink)]">
+              Send one simple link.
+            </h3>
+            <p className="mt-2 max-w-[300px] text-[13px] leading-[1.7] text-[var(--muted)]">
+              Rebuilds <code className="font-mono text-xs">context.md</code> and{' '}
+              <code className="font-mono text-xs">.md</code> endpoints cleanly, then deletes all files
+              on expiry.
             </p>
-          </div>
+          </article>
         </div>
       </section>
 
-      <section id="limits" className="border-t border-slate-200 pt-10 space-y-6 dark:border-slate-800">
-        <div className="max-w-2xl space-y-2">
-          <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Security &amp; limits
-          </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            Enforced server-side during upload, streaming decompression, and file edits.
+      {/* Privacy & Security limits — calm asymmetric split */}
+      <section
+        id="limits"
+        className="mb-10 grid gap-10 border-t border-b border-[var(--line)] py-12 lg:grid-cols-[1.05fr_0.95fr] lg:items-start lg:gap-14"
+      >
+        <div>
+          <p className="font-mono text-[11px] font-medium tracking-[0.11em] text-[var(--green)]">
+            Temporary by design
           </p>
+          <h2
+            className="mt-3 text-[clamp(30px,4.2vw,44px)] font-semibold tracking-[-0.055em] leading-[1.12] text-[var(--ink)]"
+            style={{ textWrap: 'balance' }}
+          >
+            Useful for now.
+            <br />
+            <span className="text-[var(--muted)]">Gone when it should be.</span>
+          </h2>
+          <p className="mt-4 max-w-[440px] text-[13px] leading-[1.75] text-[var(--muted)]">
+            Shares stay unlisted, require no account, and remove every extracted file, original backup,
+            and saved edit when your 24-hour, 7-day, or 30-day window ends.
+          </p>
+          <a
+            href="#upload"
+            className="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--green)] hover:underline"
+          >
+            <span>Create an expiring link</span>
+            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
         </div>
 
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-          <dl className="divide-y divide-slate-200 text-sm dark:divide-slate-800">
-            <div className="grid grid-cols-1 gap-1 px-5 py-3.5 sm:grid-cols-3">
-              <dt className="font-medium text-slate-900 dark:text-slate-100">Max compressed ZIP upload</dt>
-              <dd className="font-mono tabular-nums text-slate-600 dark:text-slate-300 sm:col-span-2">
-                {formatBytes(maxCompressedBytes)}
-              </dd>
-            </div>
-            <div className="grid grid-cols-1 gap-1 px-5 py-3.5 sm:grid-cols-3">
-              <dt className="font-medium text-slate-900 dark:text-slate-100">Max extracted archive size</dt>
-              <dd className="font-mono tabular-nums text-slate-600 dark:text-slate-300 sm:col-span-2">
-                {formatBytes(maxExtractedBytes)} (enforced mid-stream against ZIP bombs)
-              </dd>
-            </div>
-            <div className="grid grid-cols-1 gap-1 px-5 py-3.5 sm:grid-cols-3">
-              <dt className="font-medium text-slate-900 dark:text-slate-100">Max archive entries</dt>
-              <dd className="font-mono tabular-nums text-slate-600 dark:text-slate-300 sm:col-span-2">
-                {maxEntryCount} entries (nested ZIPs are stored raw, never recursively extracted)
-              </dd>
-            </div>
-            <div className="grid grid-cols-1 gap-1 px-5 py-3.5 sm:grid-cols-3">
-              <dt className="font-medium text-slate-900 dark:text-slate-100">Active content handling</dt>
-              <dd className="text-slate-600 dark:text-slate-300 sm:col-span-2">
-                HTML, JS, and SVG files are rendered strictly as escaped syntax-highlighted source
-                text in the viewer/editor and served as sandboxed downloads with{' '}
-                <code className="font-mono text-xs">nosniff</code>.
-              </dd>
-            </div>
-          </dl>
-        </div>
+        <dl className="divide-y divide-[var(--line)] border-t border-[var(--line)] text-xs sm:text-[13px]">
+          <div className="grid grid-cols-1 gap-1 py-3.5 sm:grid-cols-[180px_1fr] sm:gap-4">
+            <dt className="font-semibold text-[var(--ink)]">Max upload size</dt>
+            <dd className="font-mono tabular-nums text-[var(--muted)]">
+              {formatBytes(maxCompressedBytes)} compressed ZIP or PDF
+            </dd>
+          </div>
+          <div className="grid grid-cols-1 gap-1 py-3.5 sm:grid-cols-[180px_1fr] sm:gap-4">
+            <dt className="font-semibold text-[var(--ink)]">Extracted budget</dt>
+            <dd className="font-mono tabular-nums text-[var(--muted)]">
+              {formatBytes(maxExtractedBytes)} across {maxEntryCount} entries
+            </dd>
+          </div>
+          <div className="grid grid-cols-1 gap-1 py-3.5 sm:grid-cols-[180px_1fr] sm:gap-4">
+            <dt className="font-semibold text-[var(--ink)]">Safe file handling</dt>
+            <dd className="leading-relaxed text-[var(--muted)]">
+              HTML, JS, and SVG files view strictly as escaped source text and download with{' '}
+              <code className="font-mono text-[11px]">nosniff</code>.
+            </dd>
+          </div>
+          <div className="grid grid-cols-1 gap-1 py-3.5 sm:grid-cols-[180px_1fr] sm:gap-4">
+            <dt className="font-semibold text-[var(--ink)]">AI-ready URLs</dt>
+            <dd className="leading-relaxed text-[var(--muted)]">
+              Open <code className="font-mono text-[11px]">/s/:id</code>,{' '}
+              <code className="font-mono text-[11px]">/s/:id.md</code>, or{' '}
+              <code className="font-mono text-[11px]">context.md</code> directly, or paste the
+              generated markdown anywhere.
+            </dd>
+          </div>
+        </dl>
       </section>
     </div>
   );

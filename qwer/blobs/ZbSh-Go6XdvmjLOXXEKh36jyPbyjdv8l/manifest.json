@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 2,
+  "generatedOutputNote": "Generated automatically by ZipLink from the current saved files in this share.",
+  "shareId": "ZbSh-Go6XdvmjLOXXEKh36jyPbyjdv8l",
+  "archiveName": "ziplink-verify.zip",
+  "createdAt": "2026-12-02T12:32:24.415Z",
+  "expiresAt": "2026-12-09T12:32:24.415Z",
+  "totalFiles": 3,
+  "totalExtractedBytes": 174,
+  "contextIncludedCount": 3,
+  "contextOmittedCount": 0,
+  "sensitiveFilenameWarnings": [],
+  "files": [
+    {
+      "id": "3c274713-341d-4b53-a4eb-ea369a10fc9c",
+      "relativePath": "config.json",
+      "sizeBytes": 39,
+      "sha256": "102dfc25b972aa7220e13a8a2d82dc40babd594b5d04240f42351526a70db4a8",
+      "originalSizeBytes": 39,
+      "originalSha256": "102dfc25b972aa7220e13a8a2d82dc40babd594b5d04240f42351526a70db4a8",
+      "version": 1,
+      "isEdited": false,
+      "lastModifiedAt": null,
+      "isText": true,
+      "isActiveContent": false,
+      "includedInContextMd": true,
+      "omissionReason": null
+    },
+    {
+      "id": "17f25357-7194-401a-801e-55ed6b5b011c",
+      "relativePath": "README.md",
+      "sizeBytes": 59,
+      "sha256": "13ff12658aad84df5b93f5e06cbb1f594b5130187394a724c6eb81096937ad08",
+      "originalSizeBytes": 59,
+      "originalSha256": "13ff12658aad84df5b93f5e06cbb1f594b5130187394a724c6eb81096937ad08",
+      "version": 1,
+      "isEdited": false,
+      "lastModifiedAt": null,
+      "isText": true,
+      "isActiveContent": false,
+      "includedInContextMd": true,
+      "omissionReason": null
+    },
+    {
+      "id": "cfb91cb8-971e-46e8-b516-7c04a694989d",
+      "relativePath": "src/index.ts",
+      "sizeBytes": 76,
+      "sha256": "ddadb22209a4466c1f4c6075e56c0317cfe9a29fed48c6dacdb3241447368efc",
+      "originalSizeBytes": 76,
+      "originalSha256": "ddadb22209a4466c1f4c6075e56c0317cfe9a29fed48c6dacdb3241447368efc",
+      "version": 1,
+      "isEdited": false,
+      "lastModifiedAt": null,
+      "isText": true,
+      "isActiveContent": false,
+      "includedInContextMd": true,
+      "omissionReason": null
+    }
+  ]
+}

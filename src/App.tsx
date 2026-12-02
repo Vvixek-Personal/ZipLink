@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ArrowUpRight } from 'lucide-react';
 import type { AppLimitsInfo, ThemePreference, UploadSuccessPayload } from './shared/types.ts';
 import {
   applyThemeToDocument,
@@ -142,10 +143,10 @@ export default function App() {
     route.view === 'share' ? 'share' : route.view === 'delete' ? 'delete' : 'upload';
 
   const isShareView = route.view === 'share';
-  const containerWidthClass = isShareView ? 'max-w-[1600px]' : 'max-w-7xl';
+  const containerWidthClass = isShareView ? 'max-w-[1460px]' : 'max-w-[1220px]';
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="min-h-screen flex flex-col text-[var(--ink)]">
       <TopBar
         activeRoute={activeTopBarRoute}
         onNavigateHome={handleNavigateHome}
@@ -154,7 +155,7 @@ export default function App() {
         wideContainer={isShareView}
       />
 
-      <main className={`flex-1 mx-auto w-full ${containerWidthClass} px-4 py-8 sm:px-6 sm:py-10`}>
+      <main className={`flex-1 mx-auto w-full ${containerWidthClass} px-4 py-8 sm:px-7 sm:py-12`}>
         {route.view === 'upload' && !uploadSuccess && (
           <UploadWorkspace
             limits={limits}
@@ -198,18 +199,40 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <footer className="mt-auto border-t border-[var(--line)]">
         <div
-          className={`mx-auto flex ${containerWidthClass} flex-col gap-2 px-4 py-5 text-xs text-slate-500 dark:text-slate-400 sm:flex-row sm:items-center sm:justify-between sm:px-6`}
+          className={`mx-auto grid ${containerWidthClass} grid-cols-1 gap-3 px-4 py-6 text-xs text-[var(--muted)] sm:grid-cols-[1fr_auto_1fr] sm:items-center sm:px-7`}
         >
-          <span>
-            ZipLink · Unlisted, expiring archive sharing, code editor &amp; deterministic context.md
-          </span>
-          <span>
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              handleNavigateHome();
+            }}
+            className="w-fit text-sm font-bold tracking-[-0.04em] text-[var(--ink)]"
+            style={{ fontFamily: 'var(--font-display)' }}
+          >
+            ZipLink<span className="text-[var(--lime)]">.</span>
+          </a>
+
+          <span className="sm:text-center">
+            Thoughtful sharing, without the leftovers ·{' '}
             {limits?.storageDriver === 'gcs'
-              ? 'Storage: Google Cloud Storage + Firestore'
-              : 'Storage: Isolated server storage'}
+              ? 'Google Cloud Storage + Firestore'
+              : 'Isolated server storage'}
           </span>
+
+          <a
+            href="#top"
+            onClick={(e) => {
+              e.preventDefault();
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="inline-flex w-fit items-center gap-1 transition-colors hover:text-[var(--ink)] sm:justify-self-end"
+          >
+            <span>Back to top</span>
+            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
         </div>
       </footer>
 
@@ -218,7 +241,7 @@ export default function App() {
         title="Leave with unsaved changes?"
         onClose={() => setLeavePromptOpen(false)}
       >
-        <div className="space-y-4 text-sm text-slate-700 dark:text-slate-300">
+        <div className="space-y-4 text-sm text-[var(--muted)]">
           <p>
             You have unsaved edits in this workspace. If you navigate away now, those unsaved
             changes will be lost.
@@ -227,14 +250,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => setLeavePromptOpen(false)}
-              className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              className="rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
             >
               Stay in editor
             </button>
             <button
               type="button"
               onClick={performNavigateHome}
-              className="rounded-lg bg-amber-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-800"
+              className="rounded-[10px] bg-[var(--danger)] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90"
             >
               Discard &amp; leave
             </button>

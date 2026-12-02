@@ -134,10 +134,10 @@ export function renderShareSsrBody(params: {
     .map((file) => {
       const fileHref = `${cleanBase}${sharePath}/files/${encodeURIComponent(file.id)}`;
       return `<tr>
-        <td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-family:monospace;font-size:13px;">${escapeHtml(file.relativePath)}</td>
-        <td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:13px;">${escapeHtml(describeFileKind(file))}</td>
-        <td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-family:monospace;font-size:13px;">${escapeHtml(formatBytes(file.sizeBytes))}</td>
-        <td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:13px;"><a href="${escapeHtml(fileHref)}">Download</a></td>
+        <td style="padding:6px 10px;border-bottom:1px solid #dce4dc;font-family:monospace;font-size:13px;">${escapeHtml(file.relativePath)}</td>
+        <td style="padding:6px 10px;border-bottom:1px solid #dce4dc;font-size:13px;">${escapeHtml(describeFileKind(file))}</td>
+        <td style="padding:6px 10px;border-bottom:1px solid #dce4dc;font-family:monospace;font-size:13px;">${escapeHtml(formatBytes(file.sizeBytes))}</td>
+        <td style="padding:6px 10px;border-bottom:1px solid #dce4dc;font-size:13px;"><a href="${escapeHtml(fileHref)}">Download</a></td>
       </tr>`;
     })
     .join('\n');
@@ -159,14 +159,14 @@ export function renderShareSsrBody(params: {
             ? `<p>Showing first ${maxInlineContextChars.toLocaleString('en-US')} characters. <a href="${escapeHtml(`${cleanBase}${sharePath}/context.md`)}">Open complete context.md</a>.</p>`
             : ''
         }
-        <pre style="white-space:pre-wrap;word-break:break-word;background:#f8fafc;border:1px solid #e2e8f0;padding:16px;border-radius:8px;overflow:auto;"><code>${escapeHtml(displayContext)}</code></pre>
+        <pre style="white-space:pre-wrap;word-break:break-word;background:#fcfdf9;border:1px solid #dce4dc;padding:16px;border-radius:12px;overflow:auto;"><code>${escapeHtml(displayContext)}</code></pre>
       </section>`
     : `<section aria-label="Archive summary">
         <p>This share does not contain inline text entries in <code>context.md</code> (for example, a PDF or binary archive). Use the file download links above.</p>
       </section>`;
 
   return `<main class="mx-auto max-w-5xl px-4 py-8 space-y-6" data-ziplink-ssr="share">
-    <header class="space-y-2 border-b border-slate-200 pb-4">
+    <header class="space-y-2 border-b pb-4" style="border-color:#dce4dc;">
       <p><a href="/">ZipLink</a> · Read-only shared archive</p>
       <h1>${safeArchiveName}</h1>
       <p>${share.totalFiles} ${share.totalFiles === 1 ? 'file' : 'files'} · ${escapeHtml(formatBytes(share.totalExtractedBytes))} · Created ${safeCreated} · Expires ${safeExpires}</p>
@@ -184,10 +184,10 @@ export function renderShareSsrBody(params: {
       <table style="width:100%;border-collapse:collapse;text-align:left;">
         <thead>
           <tr>
-            <th style="padding:6px 10px;border-bottom:1px solid #cbd5e1;">Path</th>
-            <th style="padding:6px 10px;border-bottom:1px solid #cbd5e1;">Type</th>
-            <th style="padding:6px 10px;border-bottom:1px solid #cbd5e1;">Size</th>
-            <th style="padding:6px 10px;border-bottom:1px solid #cbd5e1;">File link</th>
+            <th style="padding:6px 10px;border-bottom:1px solid #c5d2c7;">Path</th>
+            <th style="padding:6px 10px;border-bottom:1px solid #c5d2c7;">Type</th>
+            <th style="padding:6px 10px;border-bottom:1px solid #c5d2c7;">Size</th>
+            <th style="padding:6px 10px;border-bottom:1px solid #c5d2c7;">File link</th>
           </tr>
         </thead>
         <tbody>

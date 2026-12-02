@@ -1,4 +1,5 @@
 import React from 'react';
+import { ArrowUpRight, Link2 } from 'lucide-react';
 import type { ThemePreference } from '../shared/types.ts';
 import { ThemeSelector } from './ThemeSelector.tsx';
 
@@ -23,29 +24,38 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   return (
-    <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <header className="sticky top-0 z-20 border-b border-[color-mix(in_srgb,var(--line)_78%,transparent)] bg-[color-mix(in_srgb,var(--page)_88%,transparent)] backdrop-blur-md">
       <div
-        className={`mx-auto flex items-center justify-between gap-4 px-4 py-3.5 sm:gap-8 sm:px-6 ${
-          wideContainer ? 'max-w-[1600px]' : 'max-w-7xl'
+        className={`mx-auto flex min-h-[68px] items-center justify-between gap-4 px-4 sm:gap-8 sm:px-7 ${
+          wideContainer ? 'max-w-[1460px]' : 'max-w-[1220px]'
         }`}
       >
         <a
           href="/"
           onClick={handleHomeClick}
-          className="whitespace-nowrap shrink-0 text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600"
+          className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 text-[17px] font-bold tracking-[-0.04em] text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--green)]"
+          style={{ fontFamily: 'var(--font-display)' }}
         >
-          ZipLink
+          <span
+            aria-hidden="true"
+            className="grid h-8 w-8 place-items-center rounded-[10px] bg-[var(--green)] text-[var(--page)] transition-transform duration-200 hover:-rotate-6"
+          >
+            <Link2 className="h-[17px] w-[17px]" strokeWidth={2.2} />
+          </span>
+          <span>
+            ZipLink<span className="text-[var(--lime)]">.</span>
+          </span>
         </a>
 
         <nav
           aria-label="Primary"
-          className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300"
+          className="hidden md:flex items-center gap-8 text-[13px] font-medium text-[var(--muted)]"
         >
           <a
             href="/"
             onClick={handleHomeClick}
-            className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 ${
-              activeRoute === 'upload' ? 'text-slate-900 dark:text-white' : ''
+            className={`whitespace-nowrap shrink-0 transition-colors hover:text-[var(--ink)] hover:underline underline-offset-4 ${
+              activeRoute === 'upload' ? 'text-[var(--ink)]' : ''
             }`}
           >
             Upload
@@ -61,7 +71,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 }, 50);
               }
             }}
-            className="whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4"
+            className="whitespace-nowrap shrink-0 transition-colors hover:text-[var(--ink)] hover:underline underline-offset-4"
           >
             How it works
           </a>
@@ -76,9 +86,9 @@ export const TopBar: React.FC<TopBarProps> = ({
                 }, 50);
               }
             }}
-            className="whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4"
+            className="whitespace-nowrap shrink-0 transition-colors hover:text-[var(--ink)] hover:underline underline-offset-4"
           >
-            Security &amp; limits
+            Privacy &amp; limits
           </a>
         </nav>
 
@@ -87,9 +97,10 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onNavigateHome}
-            className="whitespace-nowrap shrink-0 rounded-lg bg-blue-700 px-3.5 py-2 text-xs sm:text-sm font-medium text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-[11px] bg-[var(--green)] px-3.5 py-2 text-xs font-semibold text-[var(--page)] transition-all duration-150 hover:-translate-y-px hover:bg-[var(--green-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--green)]"
           >
-            New upload
+            <span>{activeRoute === 'upload' ? 'Share a file' : 'New upload'}</span>
+            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>

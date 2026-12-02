@@ -773,18 +773,18 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
     return (
       <div className="p-8 space-y-4" aria-busy="true" aria-label="Loading PDF document">
         <div className="space-y-1">
-          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <div className="text-sm font-semibold text-[var(--ink)]">
             {loadingPhase === 'fetching'
               ? 'Loading PDF bytes into browser...'
               : 'Parsing PDF structure in browser...'}
           </div>
-          <div className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+          <div className="font-mono text-xs tabular-nums text-[var(--muted)]">
             {formatBytes(downloadProgress.loaded)} / {formatBytes(downloadProgress.total)} ({pct}%)
           </div>
         </div>
-        <div className="h-2 max-w-md overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+        <div className="h-2 max-w-md overflow-hidden rounded-full bg-[var(--soft)] border border-[var(--line)]">
           <div
-            className="h-full bg-blue-700 dark:bg-blue-500 transition-[width] duration-150"
+            className="h-full bg-[var(--green)] transition-[width] duration-150"
             style={{ width: `${loadingPhase === 'parsing' ? 100 : pct}%` }}
           />
         </div>
@@ -795,11 +795,11 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
   if (loadingPhase === 'password') {
     return (
       <div className="p-8 max-w-md mx-auto space-y-4">
-        <div className="flex items-center gap-2.5 text-slate-900 dark:text-slate-100">
-          <Lock className="h-5 w-5 text-amber-700 dark:text-amber-400 shrink-0" aria-hidden="true" />
+        <div className="flex items-center gap-2.5 text-[var(--ink)]">
+          <Lock className="h-5 w-5 text-[var(--amber)] shrink-0" aria-hidden="true" />
           <h3 className="text-base font-semibold">Password-protected PDF</h3>
         </div>
-        <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+        <p className="text-xs leading-relaxed text-[var(--muted)]">
           Enter the document password to unlock and read it locally in your browser. Passwords are
           never logged, sent to the server, or stored.
         </p>
@@ -812,7 +812,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
           className="space-y-3"
         >
           <div>
-            <label htmlFor="pdf-password-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            <label htmlFor="pdf-password-input" className="block text-xs font-semibold text-[var(--ink)] mb-1">
               PDF password
             </label>
             <input
@@ -823,13 +823,13 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
               value={passwordInput}
               onChange={(e) => setPasswordInput(e.target.value)}
               placeholder="Enter PDF password"
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface-raised)] px-3 py-2 text-sm text-[var(--ink)] focus:border-[var(--green)] focus:outline-none"
             />
           </div>
           {passwordError && (
             <div
               role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
+              className="rounded-[10px] border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]"
             >
               {passwordError}
             </div>
@@ -837,7 +837,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
           <button
             type="submit"
             disabled={!passwordInput}
-            className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
+            className="rounded-[10px] bg-[var(--green)] px-4 py-2 text-xs font-semibold text-[var(--page)] hover:bg-[var(--green-hover)] disabled:opacity-50 whitespace-nowrap"
           >
             Unlock PDF
           </button>
@@ -851,7 +851,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
       <div className="p-8 space-y-4">
         <div
           role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 p-4 text-xs text-red-900 space-y-2 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
+          className="rounded-[12px] border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-4 text-xs text-[var(--danger)] space-y-2"
         >
           <div className="flex items-center gap-2 font-semibold">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -861,7 +861,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
         </div>
         <a
           href={`/s/${encodeURIComponent(shareId)}/files/${encodeURIComponent(file.id)}`}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          className="inline-flex items-center gap-1.5 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-4 py-2 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)] hover:bg-[var(--soft)] whitespace-nowrap"
         >
           <Download className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Download raw PDF</span>
@@ -874,12 +874,12 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
     <div
       ref={readerContainerRef}
       data-testid="pdf-reader"
-      className="flex flex-col bg-white dark:bg-slate-900"
+      className="flex flex-col bg-[var(--surface)]"
     >
       {/* Top Privacy & Document Classification Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950/70 dark:text-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--soft)] px-4 py-2.5 text-xs text-[var(--muted)]">
         <div className="flex items-center gap-2 min-w-0">
-          <ShieldCheck className="h-4 w-4 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />
+          <ShieldCheck className="h-4 w-4 text-[var(--green)] shrink-0" aria-hidden="true" />
           <span>
             Browser PDF.js reader &middot; Scripts &amp; actions disabled &middot; Original PDF
             unchanged
@@ -888,17 +888,17 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
 
         <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
           {documentCoverage.kind === 'text' && (
-            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+            <span className="font-semibold text-[var(--green)]">
               Text-based PDF ({documentCoverage.textPageCount}/{totalPages} pages)
             </span>
           )}
           {documentCoverage.kind === 'scanned' && (
-            <span className="font-semibold text-amber-700 dark:text-amber-400">
+            <span className="font-semibold text-[var(--amber)]">
               Scanned/image-only PDF ({documentCoverage.scannedPageCount}/{totalPages} pages)
             </span>
           )}
           {documentCoverage.kind === 'hybrid' && (
-            <span className="font-semibold text-blue-700 dark:text-blue-400">
+            <span className="font-semibold text-[var(--green)]">
               Hybrid PDF ({documentCoverage.textPageCount} text, {documentCoverage.scannedPageCount}{' '}
               scanned)
             </span>
@@ -907,21 +907,21 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
       </div>
 
       {/* Mode Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] px-4 py-2.5">
         <div
           role="tablist"
           aria-label="PDF reader sections"
-          className="inline-flex flex-wrap items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800"
+          className="inline-flex flex-wrap items-center rounded-[10px] border border-[var(--line)] bg-[var(--soft)] p-0.5"
         >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'document'}
             onClick={() => setActiveTab('document')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600 ${
+            className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-[var(--green)] ${
               activeTab === 'document'
-                ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-300/70 dark:bg-slate-950 dark:text-white dark:ring-slate-600'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                ? 'bg-[var(--surface-raised)] text-[var(--ink)] shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
             <FileText className="h-3.5 w-3.5" aria-hidden="true" />
@@ -933,10 +933,10 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
             role="tab"
             aria-selected={activeTab === 'extracted'}
             onClick={() => setActiveTab('extracted')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600 ${
+            className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-[var(--green)] ${
               activeTab === 'extracted'
-                ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-300/70 dark:bg-slate-950 dark:text-white dark:ring-slate-600'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                ? 'bg-[var(--surface-raised)] text-[var(--ink)] shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
             <Copy className="h-3.5 w-3.5" aria-hidden="true" />
@@ -948,10 +948,10 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
             role="tab"
             aria-selected={activeTab === 'images'}
             onClick={() => setActiveTab('images')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600 ${
+            className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-[var(--green)] ${
               activeTab === 'images'
-                ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-300/70 dark:bg-slate-950 dark:text-white dark:ring-slate-600'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                ? 'bg-[var(--surface-raised)] text-[var(--ink)] shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
             <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -963,10 +963,10 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
             role="tab"
             aria-selected={activeTab === 'ocr'}
             onClick={() => setActiveTab('ocr')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600 ${
+            className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-[var(--green)] ${
               activeTab === 'ocr'
-                ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-300/70 dark:bg-slate-950 dark:text-white dark:ring-slate-600'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                ? 'bg-[var(--surface-raised)] text-[var(--ink)] shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
             <ScanText className="h-3.5 w-3.5" aria-hidden="true" />
@@ -978,7 +978,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
           type="button"
           onClick={() => void handleToggleFullscreen()}
           aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink)] hover:border-[var(--line-strong)] hover:bg-[var(--soft)] whitespace-nowrap"
         >
           {isFullscreen ? (
             <>
@@ -998,7 +998,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
       {activeTab === 'document' && (
         <div>
           {/* Navigation, Zoom, Search & Copy Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 bg-slate-50/70 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-950/50">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--line)] bg-[var(--soft)] px-4 py-2.5">
             {/* Page Nav */}
             <div className="flex items-center gap-1.5">
               <button
@@ -1006,7 +1006,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                 aria-label="Previous page"
                 disabled={currentPage <= 1}
                 onClick={() => goToPage(currentPage - 1)}
-                className="inline-flex items-center rounded-md border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                className="inline-flex items-center rounded-[8px] border border-[var(--line)] bg-[var(--surface)] p-1.5 text-[var(--ink)] hover:border-[var(--line-strong)] disabled:opacity-45"
               >
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -1033,16 +1033,16 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                     if (Number.isFinite(parsed)) goToPage(parsed);
                     else setPageInput(String(currentPage));
                   }}
-                  className="w-12 rounded-md border border-slate-300 bg-white px-2 py-1 text-center text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="w-12 rounded-[8px] border border-[var(--line)] bg-[var(--surface-raised)] px-2 py-1 text-center text-xs text-[var(--ink)] focus:border-[var(--green)] focus:outline-none"
                 />
-                <span className="text-slate-600 dark:text-slate-400">/ {totalPages}</span>
+                <span className="text-[var(--muted)]">/ {totalPages}</span>
               </form>
               <button
                 type="button"
                 aria-label="Next page"
                 disabled={currentPage >= totalPages}
                 onClick={() => goToPage(currentPage + 1)}
-                className="inline-flex items-center rounded-md border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                className="inline-flex items-center rounded-[8px] border border-[var(--line)] bg-[var(--surface)] p-1.5 text-[var(--ink)] hover:border-[var(--line-strong)] disabled:opacity-45"
               >
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -1057,13 +1057,13 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                   setFitMode('custom');
                   setZoomScale((s) => Math.max(0.4, Math.round((s - 0.15) * 100) / 100));
                 }}
-                className="inline-flex items-center rounded-md border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                className="inline-flex items-center rounded-[8px] border border-[var(--line)] bg-[var(--surface)] p-1.5 text-[var(--ink)] hover:border-[var(--line-strong)]"
               >
                 <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
               <span
                 data-testid="pdf-zoom-label"
-                className="min-w-12 text-center font-mono text-xs tabular-nums text-slate-700 dark:text-slate-300"
+                className="min-w-12 text-center font-mono text-xs tabular-nums text-[var(--ink)]"
               >
                 {Math.round(effectiveScale * 100)}%
               </span>
@@ -1074,7 +1074,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                   setFitMode('custom');
                   setZoomScale((s) => Math.min(3.0, Math.round((s + 0.15) * 100) / 100));
                 }}
-                className="inline-flex items-center rounded-md border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                className="inline-flex items-center rounded-[8px] border border-[var(--line)] bg-[var(--surface)] p-1.5 text-[var(--ink)] hover:border-[var(--line-strong)]"
               >
                 <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -1082,10 +1082,10 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                 type="button"
                 aria-pressed={fitMode === 'fit-width'}
                 onClick={() => setFitMode('fit-width')}
-                className={`rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                className={`rounded-[8px] border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
                   fitMode === 'fit-width'
-                    ? 'border-blue-600 bg-blue-50 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                    ? 'border-[var(--green)] bg-[var(--green-soft)] text-[var(--green)]'
+                    : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
                 }`}
               >
                 Fit width
@@ -1094,10 +1094,10 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                 type="button"
                 aria-pressed={fitMode === 'fit-page'}
                 onClick={() => setFitMode('fit-page')}
-                className={`rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                className={`rounded-[8px] border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
                   fitMode === 'fit-page'
-                    ? 'border-blue-600 bg-blue-50 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                    ? 'border-[var(--green)] bg-[var(--green-soft)] text-[var(--green)]'
+                    : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
                 }`}
               >
                 Fit page
@@ -1108,7 +1108,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
             <div className="flex flex-wrap items-center gap-1.5">
               <div className="relative flex items-center">
                 <Search
-                  className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400"
+                  className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--muted)]"
                   aria-hidden="true"
                 />
                 <label htmlFor="pdf-search-input" className="sr-only">
@@ -1136,12 +1136,12 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                     }
                   }}
                   placeholder="Search PDF text..."
-                  className="w-40 sm:w-48 rounded-md border border-slate-300 bg-white py-1 pl-8 pr-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="w-40 sm:w-48 rounded-[8px] border border-[var(--line)] bg-[var(--surface-raised)] py-1 pl-8 pr-2.5 text-xs text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--green)] focus:outline-none"
                 />
               </div>
 
               {searchQuery.trim() && (
-                <div className="flex items-center gap-1 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                <div className="flex items-center gap-1 text-xs font-mono tabular-nums text-[var(--muted)]">
                   <span data-testid="pdf-search-count">
                     {searchMatches.length === 0
                       ? '0 matches'
@@ -1152,7 +1152,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                     aria-label="Previous search match"
                     disabled={searchMatches.length === 0}
                     onClick={() => handleStepMatch(-1)}
-                    className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800"
+                    className="rounded-[6px] border border-[var(--line)] bg-[var(--surface)] px-1.5 py-0.5 text-xs text-[var(--ink)] disabled:opacity-45"
                   >
                     &uarr;
                   </button>
@@ -1161,7 +1161,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                     aria-label="Next search match"
                     disabled={searchMatches.length === 0}
                     onClick={() => handleStepMatch(1)}
-                    className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800"
+                    className="rounded-[6px] border border-[var(--line)] bg-[var(--surface)] px-1.5 py-0.5 text-xs text-[var(--ink)] disabled:opacity-45"
                   >
                     &darr;
                   </button>
@@ -1169,7 +1169,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
               )}
 
               {hasOcrResults && (
-                <label className="inline-flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer ml-1">
+                <label className="inline-flex items-center gap-1 text-[11px] text-[var(--ink)] cursor-pointer ml-1 accent-[var(--green)]">
                   <input
                     type="checkbox"
                     checked={searchIncludeOcr}
@@ -1182,7 +1182,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
               <button
                 type="button"
                 onClick={() => void handleCopySelection()}
-                className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 whitespace-nowrap"
+                className="rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] hover:border-[var(--line-strong)] whitespace-nowrap"
               >
                 {copiedKey === 'selection' ? 'Selection copied' : 'Copy selected'}
               </button>
@@ -1197,11 +1197,11 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                     `Copied text from page ${currentPage}.`,
                   )
                 }
-                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 whitespace-nowrap"
+                className="inline-flex items-center gap-1 rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] hover:border-[var(--line-strong)] disabled:opacity-45 whitespace-nowrap"
               >
                 {copiedKey === 'currentPageText' ? (
                   <>
-                    <Check className="h-3 w-3 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                    <Check className="h-3 w-3 text-[var(--green)]" aria-hidden="true" />
                     <span>Page copied</span>
                   </>
                 ) : (
@@ -1216,7 +1216,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
 
           {/* Per-Page Scanned/Image Classification Banner */}
           {currentPageKind === 'scanned' && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--amber)]/30 bg-[var(--amber-soft)] px-4 py-2.5 text-xs text-[var(--ink)]">
               <div>
                 <strong>Scanned/image page (Page {currentPage}):</strong> Little or no selectable
                 text was found on this page. You can still inspect it, export it as an image, or run
@@ -1226,14 +1226,14 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                 <button
                   type="button"
                   onClick={() => setActiveTab('images')}
-                  className="rounded-md border border-amber-400 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-200"
+                  className="rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)] whitespace-nowrap"
                 >
                   Export image
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('ocr')}
-                  className="rounded-md bg-amber-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-800"
+                  className="rounded-[8px] bg-[var(--green)] px-2.5 py-1 text-xs font-semibold text-[var(--page)] hover:bg-[var(--green-hover)] whitespace-nowrap"
                 >
                   Optional OCR
                 </button>
@@ -1244,7 +1244,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
           {copyFeedbackMsg && (
             <div
               role="status"
-              className="border-b border-blue-200 bg-blue-50 px-4 py-1.5 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200"
+              className="border-b border-[var(--line)] bg-[var(--green-soft)] px-4 py-1.5 text-xs font-medium text-[var(--green)]"
             >
               {copyFeedbackMsg}
             </div>
@@ -1253,19 +1253,19 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
           {/* Rendered White Paper Stage (readable even in Dark Mode) */}
           <div
             ref={scrollStageRef}
-            className="overflow-auto bg-slate-200/80 p-4 min-h-[520px] max-h-[75vh] flex justify-center items-start dark:bg-slate-950"
+            className="overflow-auto bg-[var(--soft)] p-5 min-h-[520px] max-h-[75vh] flex justify-center items-start"
           >
             {pageRenderError ? (
               <div
                 role="alert"
-                className="max-w-lg rounded-lg border border-red-200 bg-red-50 p-4 text-xs text-red-900 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
+                className="max-w-lg rounded-[12px] border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-4 text-xs text-[var(--danger)]"
               >
                 {pageRenderError}
               </div>
             ) : (
               <div
                 data-testid="pdf-page-surface"
-                className="relative bg-white text-slate-900 shadow-sm ring-1 ring-slate-300/80 select-text shrink-0"
+                className="relative bg-white text-[#1b2e24] shadow-sm ring-1 ring-[var(--line-strong)] select-text shrink-0"
               >
                 <canvas ref={canvasRef} className="block" />
                 <div ref={textLayerRef} className="textLayer" />
@@ -1280,10 +1280,10 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
         <div className="p-5 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
-              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              <h3 className="text-base font-semibold text-[var(--ink)]">
                 Extracted text
               </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
+              <p className="text-xs text-[var(--muted)]">
                 Escaped plain-text extraction grouped by page number (<code className="font-mono">## Page N</code>).
               </p>
             </div>
@@ -1293,11 +1293,11 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                 type="button"
                 disabled={Boolean(extractedRangeResolved.error) || !extractedPreviewText}
                 onClick={() => void triggerCopy('extractedAll', extractedPreviewText)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)] hover:bg-[var(--soft)] disabled:opacity-45 whitespace-nowrap"
               >
                 {copiedKey === 'extractedAll' ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                    <Check className="h-3.5 w-3.5 text-[var(--green)]" aria-hidden="true" />
                     <span>Copied</span>
                   </>
                 ) : (
@@ -1318,7 +1318,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                     'text/plain;charset=utf-8',
                   )
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)] hover:bg-[var(--soft)] disabled:opacity-45 whitespace-nowrap"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Download .txt</span>
@@ -1350,7 +1350,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                     'text/markdown;charset=utf-8',
                   );
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-45 dark:bg-blue-600 dark:hover:bg-blue-500"
+                className="inline-flex items-center gap-1.5 rounded-[9px] bg-[var(--green)] px-3 py-1.5 text-xs font-semibold text-[var(--page)] hover:bg-[var(--green-hover)] disabled:opacity-45 whitespace-nowrap"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Download .md</span>
@@ -1358,10 +1358,10 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-950/60">
+          <div className="grid gap-3 sm:grid-cols-2 rounded-[12px] border border-[var(--line)] bg-[var(--soft)] p-3.5 text-xs text-[var(--ink)]">
             <div className="space-y-2">
-              <div className="font-semibold text-slate-800 dark:text-slate-200">Page selection</div>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="font-semibold text-[var(--ink)]">Page selection</div>
+              <div className="flex flex-wrap items-center gap-3 accent-[var(--green)]">
                 <label className="inline-flex items-center gap-1.5 cursor-pointer">
                   <input
                     type="radio"
@@ -1401,18 +1401,18 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                     value={extractedRange}
                     onChange={(e) => setExtractedRange(e.target.value)}
                     placeholder="e.g. 1-3, 5"
-                    className="w-44 rounded-md border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    className="w-44 rounded-[8px] border border-[var(--line)] bg-[var(--surface-raised)] px-2.5 py-1 font-mono text-xs text-[var(--ink)] focus:border-[var(--green)] focus:outline-none"
                   />
                 </div>
               )}
               {extractedRangeResolved.error && (
-                <div className="text-red-700 dark:text-red-400">{extractedRangeResolved.error}</div>
+                <div className="text-[var(--danger)]">{extractedRangeResolved.error}</div>
               )}
             </div>
 
             <div className="space-y-2">
-              <div className="font-semibold text-slate-800 dark:text-slate-200">Text source</div>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="font-semibold text-[var(--ink)]">Text source</div>
+              <div className="flex flex-wrap items-center gap-3 accent-[var(--green)]">
                 <label className="inline-flex items-center gap-1.5 cursor-pointer">
                   <input
                     type="radio"
@@ -1443,7 +1443,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
                   </label>
                 )}
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] text-[var(--muted)]">
                 Note: Copying or exporting extracted text does not guarantee another AI provider can
                 accept or process it; you must follow that provider&rsquo;s rules.
               </p>
@@ -1452,7 +1452,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
 
           <pre
             data-testid="pdf-extracted-text-output"
-            className="max-h-[480px] overflow-auto rounded-lg border border-slate-200 bg-white p-4 font-mono text-xs leading-relaxed text-slate-800 whitespace-pre-wrap break-words dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200"
+            className="max-h-[480px] overflow-auto rounded-[12px] border border-[var(--line)] bg-[var(--soft)] p-4 font-mono text-xs leading-relaxed text-[var(--ink)] whitespace-pre-wrap break-words"
           >
             {extractedPreviewText || 'Loading extracted text...'}
           </pre>

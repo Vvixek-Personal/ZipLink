@@ -746,10 +746,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
   if (loading) {
     return (
       <div className="space-y-6" aria-busy="true" aria-label="Loading shared archive">
-        <div className="h-24 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
-        <div className="flex flex-col gap-6 lg:flex-row">
-          <div className="h-96 animate-pulse rounded-xl border border-slate-200 bg-white lg:w-[300px] lg:shrink-0 dark:border-slate-800 dark:bg-slate-900" />
-          <div className="h-96 flex-1 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
+        <div className="h-20 animate-pulse rounded-[16px] border border-[var(--line)] bg-[var(--surface)]" />
+        <div className="flex min-h-[520px] flex-col overflow-hidden rounded-[20px] border border-[var(--line)] bg-[var(--surface)] lg:flex-row">
+          <div className="h-56 animate-pulse border-b border-[var(--line)] bg-[var(--soft)] lg:h-auto lg:w-[300px] lg:border-b-0 lg:border-r" />
+          <div className="flex-1 animate-pulse bg-[var(--surface)]" />
         </div>
       </div>
     );
@@ -757,25 +757,33 @@ export const ShareView: React.FC<ShareViewProps> = ({
 
   if (loadError || !share) {
     return (
-      <div className="mx-auto max-w-xl rounded-xl border border-slate-200 bg-white p-8 space-y-4 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center gap-3 text-slate-900 dark:text-slate-100">
-          <FileWarning className="h-6 w-6 text-amber-700 dark:text-amber-400 shrink-0" aria-hidden="true" />
-          <h1 className="text-xl font-bold tracking-tight">
-            {loadError?.status === 410 ? 'Share link expired' : 'Share link unavailable'}
-          </h1>
-        </div>
-        <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-          {loadError?.message || 'This share link could not be found.'}
-        </p>
-        <div className="pt-2">
-          <button
-            type="button"
-            onClick={onNavigateHome}
-            className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 focus-visible:outline-2 focus-visible:outline-blue-600"
+      <div className="mx-auto max-w-[540px] py-12 animate-ziplink-rise">
+        <section className="rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-8 sm:p-10 text-center space-y-4 shadow-[var(--shadow)]">
+          <span
+            aria-hidden="true"
+            className="mx-auto grid h-12 w-12 place-items-center rounded-[15px] bg-[var(--danger-soft)] text-[var(--danger)]"
           >
-            Create a new share
-          </button>
-        </div>
+            <FileWarning className="h-6 w-6" />
+          </span>
+          <p className="font-mono text-[10px] font-medium tracking-[0.11em] text-[var(--danger)]">
+            Share unavailable
+          </p>
+          <h1 className="text-[26px] font-semibold tracking-[-0.05em] text-[var(--ink)]">
+            {loadError?.status === 410 ? 'This link has expired.' : 'This link is no longer available.'}
+          </h1>
+          <p className="mx-auto max-w-[400px] text-[13px] leading-relaxed text-[var(--muted)]">
+            {loadError?.message || 'This share link could not be found.'}
+          </p>
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={onNavigateHome}
+              className="inline-flex min-h-[42px] items-center justify-center rounded-[11px] bg-[var(--green)] px-5 text-xs font-semibold text-[var(--page)] transition-colors hover:bg-[var(--green-hover)] focus-visible:outline-2 focus-visible:outline-[var(--green)]"
+            >
+              Create a new share
+            </button>
+          </div>
+        </section>
       </div>
     );
   }
@@ -792,14 +800,21 @@ export const ShareView: React.FC<ShareViewProps> = ({
     share.files.length === 1 && isPdfFilename(share.files[0].relativePath);
 
   return (
-    <div className="space-y-6">
-      <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+    <div className="space-y-7 animate-ziplink-rise">
+      {/* Clean editorial share header directly on the page canvas */}
+      <div className="space-y-4">
+        <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
           <div className="space-y-1.5 min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 break-all">
+            <p className="font-mono text-[11px] font-medium tracking-[0.11em] text-[var(--green)]">
+              {canEdit ? 'Owner workspace' : 'Unlisted share'}
+            </p>
+            <h1
+              className="text-[clamp(28px,3.8vw,42px)] font-semibold tracking-[-0.055em] leading-[1.1] text-[var(--ink)] break-all"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
               {share.archiveName}
             </h1>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] tabular-nums text-[var(--muted)]">
               <span>
                 {share.totalFiles} {share.totalFiles === 1 ? 'file' : 'files'}
               </span>
@@ -814,7 +829,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
               {editedCount > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="font-semibold text-blue-700 dark:text-blue-400">
+                  <span className="font-semibold text-[var(--green)]">
                     {editedCount} edited
                   </span>
                 </>
@@ -822,15 +837,15 @@ export const ShareView: React.FC<ShareViewProps> = ({
               <span aria-hidden="true">·</span>
               <span>Expires {formatUtcDate(share.expiresAt)}</span>
               <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1 font-sans font-semibold text-slate-700 dark:text-slate-200">
+              <span className="inline-flex items-center gap-1 font-sans font-semibold text-[var(--ink)]">
                 {canEdit ? (
                   <>
-                    <Pencil className="h-3 w-3 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+                    <Pencil className="h-3 w-3 text-[var(--green)]" aria-hidden="true" />
                     Owner edit mode
                   </>
                 ) : (
                   <>
-                    <Lock className="h-3 w-3 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                    <Lock className="h-3 w-3 text-[var(--muted)]" aria-hidden="true" />
                     Read-only share
                   </>
                 )}
@@ -846,71 +861,59 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   setEditAuthError(null);
                   setUnlockModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--line-strong)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)]"
               >
-                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                <KeyRound className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
                 <span>Unlock editing</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => void triggerCopy('shareLink', publicShareUrl)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--line-strong)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)]"
             >
               {copiedId === 'shareLink' ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                  <Check className="h-3.5 w-3.5 text-[var(--green)]" aria-hidden="true" />
                   <span>Link copied</span>
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Copy className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
                   <span>Copy share URL</span>
                 </>
               )}
             </button>
+            <a
+              href={`/s/${encodeURIComponent(share.shareId)}/context.md?download=1`}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--line-strong)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)]"
+            >
+              <Download className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
+              <span>Download context.md</span>
+            </a>
             <button
               type="button"
               onClick={() => guardedAction({ type: 'downloadZip' })}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] bg-[var(--green)] px-4 text-xs font-semibold text-[var(--page)] transition-colors hover:bg-[var(--green-hover)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)]"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{editedCount > 0 ? 'Download edited ZIP' : 'Download ZIP'}</span>
             </button>
-            <a
-              href={`/s/${encodeURIComponent(share.shareId)}/context.md?download=1`}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Download context.md</span>
-            </a>
           </div>
         </div>
 
         {editAuthError && !canEdit && (
           <div
             role="alert"
-            className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200"
+            className="rounded-[11px] border border-[color-mix(in_srgb,var(--amber)_35%,var(--line))] bg-[var(--amber-soft)] px-4 py-2.5 text-xs text-[var(--ink)]"
           >
             {editAuthError} Opened in read-only mode.
           </div>
         )}
 
-        <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
-          <strong className="font-semibold text-slate-900 dark:text-slate-100">
-            {canEdit ? 'Owner workspace:' : 'Unlisted read-only share:'}
-          </strong>{' '}
-          {canEdit
-            ? 'You hold a valid owner edit token. Saved edits persist to server storage, keep original uploads intact for diff/restore until expiry, and automatically update context.md and manifest.json.'
-            : isSinglePdfShare
-              ? 'Public share URLs are strictly read-only. Anyone with this URL can read this PDF locally in the browser and download it until '
-              : 'Public share URLs are strictly read-only. Anyone with this URL can inspect files, read PDFs locally, and download files until '}
-          {!canEdit && <span className="font-mono">{formatUtcDate(share.expiresAt)}.</span>}
-        </div>
-
         {share.sensitiveWarnings.length > 0 && (
-          <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex items-start gap-2.5 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
-            <AlertTriangle className="mt-0.5 h-4 w-4 text-amber-700 dark:text-amber-400 shrink-0" aria-hidden="true" />
+          <div className="flex items-start gap-2.5 rounded-[11px] border border-[color-mix(in_srgb,var(--amber)_35%,var(--line))] bg-[var(--amber-soft)] px-4 py-2.5 text-xs text-[var(--ink)]">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--amber)]" aria-hidden="true" />
             <div>
               <span className="font-semibold">
                 Sensitive filename notice ({share.sensitiveWarnings.length}):
@@ -922,18 +925,19 @@ export const ShareView: React.FC<ShareViewProps> = ({
         )}
       </div>
 
+      {/* Unified split browser frame */}
       <div
         data-testid="share-workspace-layout"
         data-sidebar-collapsed={sidebarCollapsed ? 'true' : 'false'}
         data-sidebar-width={sidebarWidth}
-        className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-0"
+        className="flex min-h-[580px] flex-col overflow-hidden rounded-[20px] border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)] lg:flex-row lg:items-stretch"
       >
         {!sidebarCollapsed && (
           <>
             <div
               data-testid="share-sidebar-container"
               style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
-              className="w-full lg:w-[var(--sidebar-w)] lg:shrink-0"
+              className="w-full border-b border-[var(--line)] lg:w-[var(--sidebar-w)] lg:shrink-0 lg:border-b-0"
             >
               <FileTree
                 files={share.files}
@@ -961,13 +965,13 @@ export const ShareView: React.FC<ShareViewProps> = ({
               onPointerDown={handleSplitterPointerDown}
               onKeyDown={handleSplitterKeyDown}
               onDoubleClick={handleWidenToggle}
-              className="hidden lg:flex w-4 shrink-0 self-stretch cursor-col-resize items-center justify-center group focus-visible:outline-none"
+              className="hidden lg:flex w-2.5 -mx-1 z-10 shrink-0 self-stretch cursor-col-resize items-center justify-center group focus-visible:outline-none"
             >
               <span
                 className={`h-full min-h-[280px] transition-colors ${
                   isResizingSidebar
-                    ? 'w-0.5 bg-blue-600 dark:bg-blue-400'
-                    : 'w-px bg-slate-200 group-hover:w-0.5 group-hover:bg-blue-500 group-focus-visible:w-0.5 group-focus-visible:bg-blue-600 dark:bg-slate-800 dark:group-hover:bg-blue-400'
+                    ? 'w-[2px] bg-[var(--green)]'
+                    : 'w-px bg-[var(--line)] group-hover:w-[2px] group-hover:bg-[var(--green)] group-focus-visible:w-[2px] group-focus-visible:bg-[var(--green)]'
                 }`}
               />
             </div>
@@ -977,27 +981,27 @@ export const ShareView: React.FC<ShareViewProps> = ({
         <section
           ref={previewSectionRef}
           aria-label="Code viewer and editor"
-          className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white overflow-hidden dark:border-slate-800 dark:bg-slate-900"
+          className="min-w-0 flex-1 flex flex-col bg-[var(--surface)]"
         >
           {selectedView.kind === 'context' && (
-            <div>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
+            <div className="flex flex-1 flex-col">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] px-5 py-3.5">
                 <div className="flex min-w-0 items-center gap-3">
                   {sidebarCollapsed && (
                     <button
                       type="button"
                       onClick={() => setSidebarCollapsed(false)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600"
+                      className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--green)]"
                     >
                       <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Show files ({share.files.length})</span>
                     </button>
                   )}
                   <div className="min-w-0">
-                    <h2 className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <h2 className="font-mono text-sm font-semibold text-[var(--ink)]">
                       context.md
                     </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-[var(--muted)]">
                       Generated output (read-only) · Rebuilt automatically when saved files change
                     </p>
                   </div>
@@ -1007,10 +1011,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
                     type="button"
                     aria-pressed={wordWrap}
                     onClick={() => setWordWrap((w) => !w)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1.5 rounded-[9px] border px-3 py-1.5 text-xs font-medium transition-colors ${
                       wordWrap
-                        ? 'border-blue-600 bg-blue-50 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                        ? 'border-[var(--green)] bg-[var(--green-soft)] text-[var(--green)]'
+                        : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
                     }`}
                   >
                     <WrapText className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1020,11 +1024,11 @@ export const ShareView: React.FC<ShareViewProps> = ({
                     <button
                       type="button"
                       onClick={() => void triggerCopy('contextMd', contextMd)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                      className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
                     >
                       {copiedId === 'contextMd' ? (
                         <>
-                          <Check className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                          <Check className="h-3.5 w-3.5 text-[var(--green)]" aria-hidden="true" />
                           <span>Copied</span>
                         </>
                       ) : (
@@ -1039,7 +1043,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                     href={`/s/${encodeURIComponent(share.shareId)}/context.md`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                    className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
                   >
                     <span>Raw URL</span>
                     <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1047,7 +1051,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                 </div>
               </div>
               {contextMd === null ? (
-                <div className="p-8 text-sm text-slate-500 dark:text-slate-400">
+                <div className="p-8 text-sm text-[var(--muted)]">
                   Loading context.md...
                 </div>
               ) : (
@@ -1065,24 +1069,24 @@ export const ShareView: React.FC<ShareViewProps> = ({
           )}
 
           {selectedView.kind === 'manifest' && (
-            <div>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
+            <div className="flex flex-1 flex-col">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] px-5 py-3.5">
                 <div className="flex min-w-0 items-center gap-3">
                   {sidebarCollapsed && (
                     <button
                       type="button"
                       onClick={() => setSidebarCollapsed(false)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600"
+                      className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--green)]"
                     >
                       <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Show files ({share.files.length})</span>
                     </button>
                   )}
                   <div className="min-w-0">
-                    <h2 className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <h2 className="font-mono text-sm font-semibold text-[var(--ink)]">
                       manifest.json
                     </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-[var(--muted)]">
                       Generated output (read-only) · Index of files, sizes, hashes, and edit versions
                     </p>
                   </div>
@@ -1092,10 +1096,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
                     type="button"
                     aria-pressed={wordWrap}
                     onClick={() => setWordWrap((w) => !w)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1.5 rounded-[9px] border px-3 py-1.5 text-xs font-medium transition-colors ${
                       wordWrap
-                        ? 'border-blue-600 bg-blue-50 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                        ? 'border-[var(--green)] bg-[var(--green-soft)] text-[var(--green)]'
+                        : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
                     }`}
                   >
                     <WrapText className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1105,11 +1109,11 @@ export const ShareView: React.FC<ShareViewProps> = ({
                     <button
                       type="button"
                       onClick={() => void triggerCopy('manifestJson', manifestJson)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                      className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
                     >
                       {copiedId === 'manifestJson' ? (
                         <>
-                          <Check className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                          <Check className="h-3.5 w-3.5 text-[var(--green)]" aria-hidden="true" />
                           <span>Copied</span>
                         </>
                       ) : (
@@ -1122,7 +1126,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   )}
                   <a
                     href={`/s/${encodeURIComponent(share.shareId)}/manifest.json?download=1`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                    className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Download</span>
@@ -1130,7 +1134,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                 </div>
               </div>
               {manifestJson === null ? (
-                <div className="p-8 text-sm text-slate-500 dark:text-slate-400">
+                <div className="p-8 text-sm text-[var(--muted)]">
                   Loading manifest.json...
                 </div>
               ) : (
@@ -1148,16 +1152,16 @@ export const ShareView: React.FC<ShareViewProps> = ({
           )}
 
           {selectedView.kind === 'file' && activeFile && (
-            <div>
+            <div className="flex flex-1 flex-col">
               {/* File header & metadata */}
-              <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
+              <div className="flex flex-col gap-3 border-b border-[var(--line)] px-5 py-3.5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex min-w-0 items-start gap-3">
                     {sidebarCollapsed && (
                       <button
                         type="button"
                         onClick={() => setSidebarCollapsed(false)}
-                        className="mt-0.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600"
+                        className="mt-0.5 inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--green)]"
                       >
                         <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Show files ({share.files.length})</span>
@@ -1165,54 +1169,54 @@ export const ShareView: React.FC<ShareViewProps> = ({
                     )}
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 break-all">
+                        <h2 className="font-mono text-sm font-semibold text-[var(--ink)] break-all">
                           {activeFile.relativePath}
                         </h2>
-                      {isDirty && (
-                        <span
-                          data-testid="unsaved-indicator"
-                          className="text-xs font-semibold text-amber-700 dark:text-amber-400"
-                        >
-                          · Unsaved changes
-                        </span>
-                      )}
-                      {!isDirty && saveStatus === 'saved' && (
-                        <span
-                          data-testid="saved-indicator"
-                          className="text-xs font-semibold text-emerald-700 dark:text-emerald-400"
-                        >
-                          · Saved
-                        </span>
-                      )}
-                      {saveStatus === 'saving' && (
-                        <span className="text-xs font-semibold text-blue-700 dark:text-blue-400">
-                          · Saving...
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                      <span>{activeIsPdf ? 'PDF document' : activeLanguage?.label ?? 'Plain Text'}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{formatBytes(activeFile.sizeBytes)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>v{activeFile.version}</span>
-                      {activeFile.isEdited && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-semibold text-blue-700 dark:text-blue-400">
-                            Modified from original
+                        {isDirty && (
+                          <span
+                            data-testid="unsaved-indicator"
+                            className="text-xs font-semibold text-[var(--amber)]"
+                          >
+                            · Unsaved changes
                           </span>
-                        </>
-                      )}
-                      {!activeFile.isText && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>{activeIsPdf ? 'Read-only PDF' : 'Binary / read-only'}</span>
-                        </>
-                      )}
+                        )}
+                        {!isDirty && saveStatus === 'saved' && (
+                          <span
+                            data-testid="saved-indicator"
+                            className="text-xs font-semibold text-[var(--green)]"
+                          >
+                            · Saved
+                          </span>
+                        )}
+                        {saveStatus === 'saving' && (
+                          <span className="text-xs font-semibold text-[var(--green)]">
+                            · Saving...
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2 text-xs font-mono tabular-nums text-[var(--muted)]">
+                        <span>{activeIsPdf ? 'PDF document' : activeLanguage?.label ?? 'Plain Text'}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{formatBytes(activeFile.sizeBytes)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>v{activeFile.version}</span>
+                        {activeFile.isEdited && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-semibold text-[var(--green)]">
+                              Modified from original
+                            </span>
+                          </>
+                        )}
+                        {!activeFile.isText && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{activeIsPdf ? 'Read-only PDF' : 'Binary / read-only'}</span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
 
                   {/* Primary file actions */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1225,11 +1229,11 @@ export const ShareView: React.FC<ShareViewProps> = ({
                             fileState.draftContent ?? fileState.savedContent ?? '',
                           )
                         }
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)] whitespace-nowrap"
                       >
                         {copiedId === `file:${activeFile.id}` ? (
                           <>
-                            <Check className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                            <Check className="h-3.5 w-3.5 text-[var(--green)]" aria-hidden="true" />
                             <span>Copied</span>
                           </>
                         ) : (
@@ -1244,7 +1248,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                     <button
                       type="button"
                       onClick={() => guardedAction({ type: 'downloadFile', file: activeFile })}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 rounded-[9px] bg-[var(--green)] px-3.5 py-1.5 text-xs font-semibold text-[var(--page)] hover:bg-[var(--green-hover)] whitespace-nowrap"
                     >
                       <Download className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Download file</span>
@@ -1254,23 +1258,23 @@ export const ShareView: React.FC<ShareViewProps> = ({
 
                 {/* Editor / Viewer Toolbar */}
                 {activeFile.isText && !isOverPreviewLimit && !fileState.loading && !fileState.error && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-2.5">
                     {/* Left: Mode switch (Preview / Edit / Diff) + Wrap */}
                     <div className="flex flex-wrap items-center gap-2">
                       <div
                         role="tablist"
                         aria-label="File view mode"
-                        className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800"
+                        className="inline-flex items-center rounded-[10px] border border-[var(--line)] bg-[var(--soft)] p-0.5"
                       >
                         <button
                           type="button"
                           role="tab"
                           aria-selected={paneMode === 'preview'}
                           onClick={() => setPaneMode('preview')}
-                          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                          className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)] ${
                             paneMode === 'preview'
-                              ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-300/70 dark:bg-slate-950 dark:text-white dark:ring-slate-600'
-                              : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                              ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                              : 'text-[var(--muted)] hover:text-[var(--ink)]'
                           }`}
                         >
                           <Eye className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1286,10 +1290,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
                               setPaneMode('edit');
                               setTimeout(() => editorRef.current?.focus(), 0);
                             }}
-                            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                            className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)] ${
                               paneMode === 'edit'
-                                ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-300/70 dark:bg-slate-950 dark:text-white dark:ring-slate-600'
-                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                                ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                                : 'text-[var(--muted)] hover:text-[var(--ink)]'
                             }`}
                           >
                             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1303,10 +1307,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
                             role="tab"
                             aria-selected={paneMode === 'diff'}
                             onClick={() => void handleOpenDiffMode()}
-                            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                            className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)] ${
                               paneMode === 'diff'
-                                ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-300/70 dark:bg-slate-950 dark:text-white dark:ring-slate-600'
-                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                                ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                                : 'text-[var(--muted)] hover:text-[var(--ink)]'
                             }`}
                           >
                             <GitCompare className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1320,10 +1324,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
                           type="button"
                           aria-pressed={wordWrap}
                           onClick={() => setWordWrap((w) => !w)}
-                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                          className={`inline-flex items-center gap-1.5 rounded-[9px] border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                             wordWrap
-                              ? 'border-blue-600 bg-blue-50 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                              ? 'border-[var(--green)] bg-[var(--green-soft)] text-[var(--green)]'
+                              : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
                           }`}
                         >
                           <WrapText className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1339,7 +1343,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                             title="Undo"
                             disabled={!historyState.canUndo}
                             onClick={() => editorRef.current?.undo()}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                            className="inline-flex items-center gap-1 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink)] hover:border-[var(--line-strong)] disabled:cursor-not-allowed disabled:opacity-45"
                           >
                             <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
                             <span className="hidden sm:inline">Undo</span>
@@ -1350,7 +1354,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                             title="Redo"
                             disabled={!historyState.canRedo}
                             onClick={() => editorRef.current?.redo()}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                            className="inline-flex items-center gap-1 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink)] hover:border-[var(--line-strong)] disabled:cursor-not-allowed disabled:opacity-45"
                           >
                             <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
                             <span className="hidden sm:inline">Redo</span>
@@ -1366,7 +1370,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                           <button
                             type="button"
                             onClick={handleDiscardChanges}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap"
+                            className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)] whitespace-nowrap"
                           >
                             <span>Discard unsaved changes</span>
                           </button>
@@ -1376,7 +1380,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                           <button
                             type="button"
                             onClick={() => void handleOpenRestoreConfirm()}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-50 dark:border-amber-800 dark:bg-slate-800 dark:text-amber-300 dark:hover:bg-amber-950/40 whitespace-nowrap"
+                            className="inline-flex items-center gap-1.5 rounded-[9px] border border-[color-mix(in_srgb,var(--amber)_40%,var(--line))] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--amber)] hover:bg-[var(--amber-soft)] whitespace-nowrap"
                           >
                             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Restore original file</span>
@@ -1388,7 +1392,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                             type="button"
                             disabled={!isDirty || saveStatus === 'saving'}
                             onClick={() => void handleSaveCurrentFile()}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 dark:bg-emerald-600 dark:hover:bg-emerald-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-500 whitespace-nowrap"
+                            className="inline-flex items-center gap-1.5 rounded-[9px] bg-[var(--green)] px-3.5 py-1.5 text-xs font-semibold text-[var(--page)] hover:bg-[var(--green-hover)] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
                           >
                             <Save className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>{saveStatus === 'saving' ? 'Saving...' : 'Save'}</span>
@@ -1402,8 +1406,8 @@ export const ShareView: React.FC<ShareViewProps> = ({
 
               {/* Active content safety notice (for non-PDF active web files) */}
               {activeFile.isActiveContent && !activeIsPdf && (
-                <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950/70 dark:text-slate-300">
-                  <ShieldCheck className="h-4 w-4 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />
+                <div className="flex items-center gap-2 border-b border-[var(--line)] bg-[var(--soft)] px-5 py-2.5 text-xs text-[var(--muted)]">
+                  <ShieldCheck className="h-4 w-4 text-[var(--green)] shrink-0" aria-hidden="true" />
                   <span>
                     Safe source view: active web content (HTML, JS, SVG, XML) is displayed strictly
                     as escaped, syntax-highlighted source text and never executed.
@@ -1415,10 +1419,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
               {conflictState && (
                 <div
                   role="alert"
-                  className="border-b border-rose-200 bg-rose-50 px-5 py-3.5 text-xs text-rose-950 space-y-2.5 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-100"
+                  className="border-b border-[color-mix(in_srgb,var(--danger)_30%,var(--line))] bg-[var(--danger-soft)] px-5 py-3.5 text-xs text-[var(--ink)] space-y-2.5"
                 >
-                  <div className="font-semibold flex items-center gap-2">
-                    <AlertTriangle className="h-4 w-4 text-rose-700 dark:text-rose-400 shrink-0" aria-hidden="true" />
+                  <div className="font-semibold flex items-center gap-2 text-[var(--danger)]">
+                    <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>
                       Version conflict (server is at v{conflictState.currentVersion}): {conflictState.error}
                     </span>
@@ -1431,7 +1435,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                           setDiffTarget('draft-vs-conflict');
                           setPaneMode('diff');
                         }}
-                        className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 font-semibold text-rose-900 hover:bg-rose-100 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-200 dark:hover:bg-rose-950"
+                        className="rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
                       >
                         Compare draft vs. server version
                       </button>
@@ -1465,7 +1469,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                         setSaveError(null);
                         setSaveStatus('idle');
                       }}
-                      className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 font-semibold text-rose-900 hover:bg-rose-100 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-200 dark:hover:bg-rose-950"
+                      className="rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
                     >
                       Reload server version
                     </button>
@@ -1477,7 +1481,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                           version: conflictState.currentVersion,
                         })
                       }
-                      className="rounded-lg bg-rose-700 px-3 py-1.5 font-semibold text-white hover:bg-rose-800"
+                      className="rounded-[9px] bg-[var(--danger)] px-3 py-1.5 font-semibold text-white hover:opacity-90"
                     >
                       Overwrite server with my draft
                     </button>
@@ -1489,7 +1493,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
               {saveError && !conflictState && (
                 <div
                   role="alert"
-                  className="border-b border-red-200 bg-red-50 px-5 py-3 text-xs text-red-900 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
+                  className="border-b border-[color-mix(in_srgb,var(--danger)_30%,var(--line))] bg-[var(--danger-soft)] px-5 py-3 text-xs text-[var(--danger)]"
                 >
                   {saveError}
                 </div>
@@ -1503,32 +1507,32 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   effectiveTheme={effectiveTheme}
                 />
               ) : !activeFile.isText ? (
-                <div className="p-8 text-center space-y-3">
-                  <p className="text-sm text-slate-700 dark:text-slate-300">
+                <div className="flex flex-1 flex-col items-center justify-center p-10 text-center space-y-3">
+                  <p className="max-w-[400px] text-sm leading-relaxed text-[var(--muted)]">
                     This file is binary or non-UTF-8 ({activeFile.omissionReason || 'binary file'})
-                    and is read-only. Download the file to inspect it locally.
+                    and stays as a download. ZipLink never executes uploaded files in your browser.
                   </p>
                   <a
                     href={`/s/${encodeURIComponent(share.shareId)}/files/${encodeURIComponent(activeFile.id)}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                    className="inline-flex items-center gap-1.5 rounded-[10px] bg-[var(--green)] px-4 py-2 text-xs font-semibold text-[var(--page)] hover:bg-[var(--green-hover)]"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Download {activeFile.relativePath.split('/').pop()}</span>
                   </a>
                 </div>
               ) : fileState.loading ? (
-                <div className="p-8 text-sm text-slate-500 dark:text-slate-400">
+                <div className="p-8 text-sm text-[var(--muted)]">
                   Loading file contents...
                 </div>
               ) : fileState.error || isOverPreviewLimit ? (
-                <div className="p-8 text-sm text-slate-700 dark:text-slate-300 space-y-3">
+                <div className="p-8 text-sm text-[var(--muted)] space-y-3">
                   <p>
                     {fileState.error ||
                       `This file (${formatBytes(activeFile.sizeBytes)}) exceeds the ${formatBytes(maxTextPreviewBytes)} inline preview/editor limit and is read-only.`}
                   </p>
                   <a
                     href={`/s/${encodeURIComponent(share.shareId)}/files/${encodeURIComponent(activeFile.id)}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                    className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-4 py-2 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Download file instead</span>
@@ -1538,8 +1542,8 @@ export const ShareView: React.FC<ShareViewProps> = ({
                 <>
                   {paneMode === 'diff' && (
                     <div>
-                      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/60">
-                        <span className="font-semibold text-slate-600 dark:text-slate-300">
+                      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] bg-[var(--soft)] px-4 py-2 text-xs">
+                        <span className="font-semibold text-[var(--muted)]">
                           Compare:
                         </span>
                         {isDirty && (
@@ -1547,10 +1551,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
                             type="button"
                             aria-pressed={diffTarget === 'draft-vs-saved'}
                             onClick={() => void handleSwitchDiffTarget('draft-vs-saved')}
-                            className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                            className={`rounded-[8px] px-2.5 py-1 font-medium transition-colors ${
                               diffTarget === 'draft-vs-saved'
-                                ? 'bg-blue-700 text-white'
-                                : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
+                                ? 'bg-[var(--green)] text-[var(--page)]'
+                                : 'border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
                             }`}
                           >
                             Unsaved draft vs. Last saved
@@ -1561,10 +1565,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
                             type="button"
                             aria-pressed={diffTarget === 'saved-vs-original'}
                             onClick={() => void handleSwitchDiffTarget('saved-vs-original')}
-                            className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                            className={`rounded-[8px] px-2.5 py-1 font-medium transition-colors ${
                               diffTarget === 'saved-vs-original'
-                                ? 'bg-blue-700 text-white'
-                                : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
+                                ? 'bg-[var(--green)] text-[var(--page)]'
+                                : 'border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
                             }`}
                           >
                             Last saved vs. Original upload
@@ -1575,10 +1579,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
                             type="button"
                             aria-pressed={diffTarget === 'draft-vs-conflict'}
                             onClick={() => void handleSwitchDiffTarget('draft-vs-conflict')}
-                            className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                            className={`rounded-[8px] px-2.5 py-1 font-medium transition-colors ${
                               diffTarget === 'draft-vs-conflict'
-                                ? 'bg-rose-700 text-white'
-                                : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
+                                ? 'bg-[var(--danger)] text-white'
+                                : 'border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
                             }`}
                           >
                             Server v{conflictState.currentVersion} vs. My draft
@@ -1647,10 +1651,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
         title="Unsaved changes"
         onClose={() => setPendingAction(null)}
       >
-        <div className="space-y-4 text-sm text-slate-700 dark:text-slate-300">
+        <div className="space-y-4 text-sm text-[var(--muted)]">
           <p>
             You have unsaved edits in{' '}
-            <code className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
+            <code className="font-mono text-xs font-semibold text-[var(--ink)]">
               {activeFile?.relativePath}
             </code>
             .{' '}
@@ -1663,7 +1667,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
             <button
               type="button"
               onClick={() => setPendingAction(null)}
-              className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
             >
               Cancel
             </button>
@@ -1675,7 +1679,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                 handleDiscardChanges();
                 if (act) runPendingAction(act);
               }}
-              className="rounded-lg border border-amber-300 bg-white px-3.5 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-50 dark:border-amber-800 dark:bg-slate-800 dark:text-amber-300 dark:hover:bg-amber-950/40"
+              className="rounded-[9px] border border-[color-mix(in_srgb,var(--amber)_40%,var(--line))] bg-[var(--surface)] px-3.5 py-2 text-xs font-semibold text-[var(--amber)] hover:bg-[var(--amber-soft)]"
             >
               {pendingAction?.type === 'downloadZip' || pendingAction?.type === 'downloadFile'
                 ? 'Discard & download'
@@ -1694,7 +1698,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                     setPendingAction(null);
                   }
                 }}
-                className="rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                className="rounded-[9px] bg-[var(--green)] px-3.5 py-2 text-xs font-semibold text-[var(--page)] hover:bg-[var(--green-hover)]"
               >
                 {pendingAction?.type === 'downloadZip' || pendingAction?.type === 'downloadFile'
                   ? 'Save & download'
@@ -1713,12 +1717,12 @@ export const ShareView: React.FC<ShareViewProps> = ({
         maxWidthClass="max-w-3xl"
       >
         <div className="space-y-4">
-          <p className="text-sm text-slate-600 dark:text-slate-300">
+          <p className="text-sm text-[var(--muted)]">
             Restoring will replace the current saved file (and any unsaved draft) with the version
             originally uploaded in the ZIP. The changes shown below will be lost:
           </p>
 
-          <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
+          <div className="overflow-hidden rounded-[12px] border border-[var(--line)]">
             <DiffViewer
               leftLabel="Current draft/saved"
               rightLabel="Original upload"
@@ -1733,7 +1737,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
               type="button"
               disabled={restoreLoading}
               onClick={() => setRestoreModalOpen(false)}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-4 py-2 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
             >
               Cancel
             </button>
@@ -1741,7 +1745,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
               type="button"
               disabled={restoreLoading}
               onClick={() => void handleConfirmRestoreOriginal()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-[9px] bg-[var(--danger)] px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{restoreLoading ? 'Restoring...' : 'Confirm restore original'}</span>
@@ -1757,14 +1761,14 @@ export const ShareView: React.FC<ShareViewProps> = ({
         onClose={() => setUnlockModalOpen(false)}
       >
         <form onSubmit={(e) => void handleUnlockSubmit(e)} className="space-y-4">
-          <p className="text-sm text-slate-600 dark:text-slate-300">
+          <p className="text-sm text-[var(--muted)]">
             Public share links are read-only. Paste the private owner edit token generated when this
             ZIP was uploaded to enable editing, diffing, and restoring.
           </p>
           <div className="space-y-1.5">
             <label
               htmlFor="owner-edit-token-input"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              className="block font-mono text-[10px] font-medium tracking-[0.09em] text-[var(--muted)]"
             >
               Owner edit token
             </label>
@@ -1775,13 +1779,13 @@ export const ShareView: React.FC<ShareViewProps> = ({
               value={unlockInput}
               onChange={(e) => setUnlockInput(e.target.value)}
               placeholder="Paste private edit token"
-              className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="h-[42px] w-full rounded-[10px] border border-[var(--line)] bg-[var(--soft)] px-3 font-mono text-xs text-[var(--ink)] outline-none focus:border-[var(--green)]"
             />
           </div>
           {editAuthError && (
             <div
               role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
+              className="rounded-[10px] border border-[color-mix(in_srgb,var(--danger)_30%,var(--line))] bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]"
             >
               {editAuthError}
             </div>
@@ -1790,14 +1794,14 @@ export const ShareView: React.FC<ShareViewProps> = ({
             <button
               type="button"
               onClick={() => setUnlockModalOpen(false)}
-              className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              className="rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={unlockChecking || !unlockInput.trim()}
-              className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
+              className="rounded-[9px] bg-[var(--green)] px-4 py-2 text-xs font-semibold text-[var(--page)] hover:bg-[var(--green-hover)] disabled:opacity-50"
             >
               {unlockChecking ? 'Verifying...' : 'Unlock editing'}
             </button>

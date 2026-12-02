@@ -11,7 +11,7 @@ import {
   Copy,
   Download,
   File,
-  FileCode,
+  FileCode2,
   FileText,
   Folder,
   PanelLeftClose,
@@ -149,35 +149,20 @@ export const FileTree: React.FC<FileTreeProps> = ({
   const renderFileIcon = (entry: ShareFileEntry) => {
     if (isPdfFilename(entry.relativePath)) {
       return (
-        <BookOpen
-          className="h-4 w-4 shrink-0 text-rose-700 dark:text-rose-400"
-          aria-hidden="true"
-        />
+        <BookOpen className="h-4 w-4 shrink-0 text-[var(--danger)]" aria-hidden="true" />
       );
     }
     if (!entry.isText) {
-      return (
-        <File className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" aria-hidden="true" />
-      );
+      return <File className="h-4 w-4 shrink-0 text-[var(--muted)]" aria-hidden="true" />;
     }
     if (entry.isActiveContent) {
-      return (
-        <FileCode
-          className="h-4 w-4 shrink-0 text-blue-700 dark:text-blue-400"
-          aria-hidden="true"
-        />
-      );
+      return <FileCode2 className="h-4 w-4 shrink-0 text-[var(--green)]" aria-hidden="true" />;
     }
-    return (
-      <FileText
-        className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400"
-        aria-hidden="true"
-      />
-    );
+    return <FileText className="h-4 w-4 shrink-0 text-[var(--muted)]" aria-hidden="true" />;
   };
 
   const renderNode = (node: FileTreeNode, depth: number) => {
-    const paddingLeft = 12 + depth * 16;
+    const paddingLeft = 10 + depth * 15;
 
     if (node.kind === 'folder') {
       const isExpanded = query.trim().length > 0 || !collapsedPaths.has(node.path);
@@ -189,32 +174,23 @@ export const FileTree: React.FC<FileTreeProps> = ({
             aria-expanded={isExpanded}
             title={node.path}
             style={{ paddingLeft: `${paddingLeft}px` }}
-            className="flex w-full items-center justify-between gap-2 py-2 pr-3 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800/80 focus-visible:outline-2 focus-visible:outline-blue-600"
+            className="flex w-full items-center justify-between gap-2 rounded-[8px] py-1.5 pr-2.5 text-left text-xs font-medium text-[var(--ink)] transition-colors hover:bg-[color-mix(in_srgb,var(--line)_50%,transparent)] focus-visible:outline-2 focus-visible:outline-[var(--green)]"
           >
-            <span className="flex min-w-0 items-center gap-2">
+            <span className="flex min-w-0 items-center gap-1.5">
               {isExpanded ? (
-                <ChevronDown
-                  className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500"
-                  aria-hidden="true"
-                />
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
               ) : (
-                <ChevronRight
-                  className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500"
-                  aria-hidden="true"
-                />
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
               )}
-              <Folder
-                className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400"
-                aria-hidden="true"
-              />
+              <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
               <span className="truncate">{node.name}</span>
             </span>
-            <span className="shrink-0 font-mono text-xs tabular-nums text-slate-400 dark:text-slate-500">
+            <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--muted)]">
               {node.fileCount}
             </span>
           </button>
           {isExpanded && (
-            <ul className="space-y-0.5">
+            <ul className="mt-0.5 space-y-0.5">
               {node.children.map((child) => renderNode(child, depth + 1))}
             </ul>
           )}
@@ -230,10 +206,10 @@ export const FileTree: React.FC<FileTreeProps> = ({
     return (
       <li key={`file:${node.entry.id}`}>
         <div
-          className={`group flex items-center transition-colors ${
+          className={`group flex items-center rounded-[8px] transition-colors ${
             isSelected
-              ? 'bg-blue-50 text-blue-900 dark:bg-blue-950/60 dark:text-blue-200'
-              : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800/80'
+              ? 'bg-[var(--green-soft)] text-[var(--green)]'
+              : 'text-[var(--muted)] hover:bg-[color-mix(in_srgb,var(--line)_45%,transparent)] hover:text-[var(--ink)]'
           }`}
         >
           <button
@@ -242,48 +218,46 @@ export const FileTree: React.FC<FileTreeProps> = ({
             aria-current={isSelected ? 'true' : undefined}
             aria-label={isPdf ? `Open PDF ${node.name}` : undefined}
             title={node.entry.relativePath}
-            style={{ paddingLeft: `${paddingLeft + 16}px` }}
-            className={`flex min-w-0 flex-1 items-center justify-between gap-2 py-2 text-left text-sm focus-visible:outline-2 focus-visible:outline-blue-600 ${
+            style={{ paddingLeft: `${paddingLeft + 14}px` }}
+            className={`flex min-w-0 flex-1 items-center justify-between gap-2 py-1.5 text-left text-xs focus-visible:outline-2 focus-visible:outline-[var(--green)] ${
               isSelected || isPathCopied
                 ? 'pr-1'
-                : 'pr-3 group-hover:pr-1 group-focus-within:pr-1'
-            } ${isSelected ? 'font-medium' : ''}`}
+                : 'pr-2.5 group-hover:pr-1 group-focus-within:pr-1'
+            } ${isSelected ? 'font-semibold' : ''}`}
           >
             <span className="flex min-w-0 items-center gap-2">
               {renderFileIcon(node.entry)}
               <span className="truncate">{node.name}</span>
             </span>
-            <span className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums">
+            <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums">
               {isPdf ? (
-                <span className="font-sans font-semibold text-rose-700 dark:text-rose-400 whitespace-nowrap">
+                <span className="font-sans text-[11px] font-semibold text-[var(--danger)] whitespace-nowrap">
                   Open PDF
                 </span>
               ) : isDirty ? (
                 <span
-                  className="font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap"
+                  className="font-semibold text-[var(--amber)] whitespace-nowrap"
                   title="Unsaved changes"
                 >
                   Unsaved
                 </span>
               ) : node.entry.isEdited ? (
                 <span
-                  className="font-semibold text-blue-700 dark:text-blue-400 whitespace-nowrap"
+                  className="font-semibold text-[var(--green)] whitespace-nowrap"
                   title="Edited and saved"
                 >
                   Edited
                 </span>
               ) : null}
-              <span className="text-slate-500 dark:text-slate-400">
-                {formatBytes(node.entry.sizeBytes)}
-              </span>
+              <span className="text-[var(--muted)]">{formatBytes(node.entry.sizeBytes)}</span>
             </span>
           </button>
 
           <div
             className={`flex shrink-0 items-center gap-0.5 transition-opacity ${
               isSelected || isPathCopied
-                ? 'w-auto pr-2 opacity-90'
-                : 'w-0 overflow-hidden pr-0 opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:pr-2 group-hover:opacity-100 group-focus-within:w-auto group-focus-within:overflow-visible group-focus-within:pr-2 group-focus-within:opacity-100'
+                ? 'w-auto pr-1.5 opacity-95'
+                : 'w-0 overflow-hidden pr-0 opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:pr-1.5 group-hover:opacity-100 group-focus-within:w-auto group-focus-within:overflow-visible group-focus-within:pr-1.5 group-focus-within:opacity-100'
             }`}
           >
             <button
@@ -291,10 +265,10 @@ export const FileTree: React.FC<FileTreeProps> = ({
               onClick={() => void handleCopyPath(node.entry)}
               aria-label={`Copy path ${node.entry.relativePath}`}
               title={isPathCopied ? 'Path copied' : `Copy path: ${node.entry.relativePath}`}
-              className="rounded p-1 text-slate-500 hover:bg-slate-200/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+              className="rounded-[6px] p-1 text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--green)]"
             >
               {isPathCopied ? (
-                <Check className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                <Check className="h-3.5 w-3.5 text-[var(--green)]" aria-hidden="true" />
               ) : (
                 <Copy className="h-3.5 w-3.5" aria-hidden="true" />
               )}
@@ -304,7 +278,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
               onClick={() => onDownloadFile(node.entry)}
               aria-label={`Download ${node.entry.relativePath}`}
               title={`Download ${node.name}`}
-              className="rounded p-1 text-slate-500 hover:bg-slate-200/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+              className="rounded-[6px] p-1 text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--green)]"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -317,15 +291,20 @@ export const FileTree: React.FC<FileTreeProps> = ({
   return (
     <aside
       aria-label="Share archive files"
-      className="flex flex-col border border-slate-200 bg-white rounded-xl overflow-hidden dark:border-slate-800 dark:bg-slate-900"
+      className="flex h-full flex-col bg-[color-mix(in_srgb,var(--soft)_82%,var(--surface))]"
     >
-      {/* Explorer header with folder expand/collapse, widen, and collapse panel controls */}
-      <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2.5 dark:border-slate-800">
-        <div className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
-          <span className="truncate">Explorer</span>
-          <span className="font-mono font-normal tabular-nums text-slate-500 dark:text-slate-400">
-            ({files.length})
-          </span>
+      {/* Explorer header */}
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] px-3.5 py-3">
+        <div className="min-w-0">
+          <div className="font-mono text-[9px] font-medium tracking-[0.11em] text-[var(--muted)] uppercase">
+            Archive
+          </div>
+          <div className="flex items-center gap-1.5 text-[14px] font-semibold tracking-[-0.03em] text-[var(--ink)]">
+            <span className="truncate">Contents</span>
+            <span className="font-mono text-xs font-normal tabular-nums text-[var(--muted)]">
+              ({files.length})
+            </span>
+          </div>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
@@ -337,7 +316,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
                 disabled={collapsedPaths.size === 0}
                 aria-label="Expand all folders"
                 title="Expand all folders"
-                className="rounded-md p-1.5 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+                className="rounded-[8px] p-1.5 text-[var(--muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-[var(--green)]"
               >
                 <ChevronsUpDown className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -347,7 +326,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
                 disabled={allFoldersCollapsed}
                 aria-label="Collapse all folders"
                 title="Collapse all folders"
-                className="rounded-md p-1.5 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+                className="rounded-[8px] p-1.5 text-[var(--muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-[var(--green)]"
               >
                 <ChevronsDownUp className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -360,10 +339,10 @@ export const FileTree: React.FC<FileTreeProps> = ({
             aria-label={isWide ? 'Reset file panel width' : 'Widen file panel'}
             aria-pressed={isWide}
             title={isWide ? 'Reset width (300px)' : 'Widen file panel (460px)'}
-            className={`hidden lg:inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600 ${
+            className={`hidden lg:inline-flex items-center gap-1 rounded-[8px] px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--green)] ${
               isWide
-                ? 'bg-blue-50 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+                ? 'bg-[var(--green-soft)] text-[var(--green)]'
+                : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]'
             }`}
           >
             <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -375,63 +354,56 @@ export const FileTree: React.FC<FileTreeProps> = ({
             onClick={onCollapseSidebar}
             aria-label="Collapse files panel"
             title="Collapse files panel"
-            className="rounded-md p-1.5 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+            className="rounded-[8px] p-1.5 text-[var(--muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--green)]"
           >
             <PanelLeftClose className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      <div className="border-b border-slate-200 p-3 space-y-2 dark:border-slate-800">
-        <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
-          <span>Generated outputs</span>
-          <span className="font-normal text-slate-500 dark:text-slate-400">Auto-updated</span>
-        </div>
+      {/* Pinned generated outputs + Search & Filter */}
+      <div className="border-b border-[var(--line)] p-3 space-y-2.5">
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={onSelectContext}
             aria-current={selectedView.kind === 'context' ? 'page' : undefined}
-            className={`rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600 ${
+            className={`flex items-center gap-1.5 rounded-[9px] px-2.5 py-2 text-left font-mono text-[11px] font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)] ${
               selectedView.kind === 'context'
-                ? 'bg-blue-700 text-white dark:bg-blue-600'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                ? 'bg-[var(--green-soft)] text-[var(--green)]'
+                : 'border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
             }`}
           >
-            context.md
+            <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">context.md</span>
           </button>
           <button
             type="button"
             onClick={onSelectManifest}
             aria-current={selectedView.kind === 'manifest' ? 'page' : undefined}
-            className={`rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600 ${
+            className={`flex items-center gap-1.5 rounded-[9px] px-2.5 py-2 text-left font-mono text-[11px] font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)] ${
               selectedView.kind === 'manifest'
-                ? 'bg-blue-700 text-white dark:bg-blue-600'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                ? 'bg-[var(--green-soft)] text-[var(--green)]'
+                : 'border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
             }`}
           >
-            manifest.json
+            <FileCode2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">manifest.json</span>
           </button>
         </div>
-      </div>
 
-      {/* Search, type filter & sort controls */}
-      <div className="border-b border-slate-200 p-3 space-y-2 dark:border-slate-800">
         <label htmlFor="file-tree-filter" className="sr-only">
           Filter files by path
         </label>
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500"
-            aria-hidden="true"
-          />
+        <div className="relative flex h-9 items-center rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-2.5 focus-within:border-[var(--green)]">
+          <Search className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
           <input
             id="file-tree-filter"
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter files..."
-            className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900"
+            placeholder="Find a file"
+            className="min-w-0 flex-1 bg-transparent pl-2 pr-6 text-xs text-[var(--ink)] placeholder:text-[var(--muted)] outline-none"
           />
           {query.length > 0 && (
             <button
@@ -439,7 +411,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
               onClick={() => setQuery('')}
               aria-label="Clear file filter"
               title="Clear filter"
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200"
+              className="absolute right-1.5 rounded-[6px] p-1 text-[var(--muted)] hover:text-[var(--ink)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -450,16 +422,16 @@ export const FileTree: React.FC<FileTreeProps> = ({
           <div
             role="group"
             aria-label="Filter files by kind"
-            className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800"
+            className="inline-flex items-center gap-0.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] p-0.5"
           >
             <button
               type="button"
               aria-pressed={effectiveTypeFilter === 'all'}
               onClick={() => setTypeFilter('all')}
-              className={`rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+              className={`rounded-[7px] px-2 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                 effectiveTypeFilter === 'all'
-                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-white'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                  ? 'bg-[var(--green-soft)] text-[var(--green)]'
+                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
               }`}
             >
               All
@@ -469,10 +441,10 @@ export const FileTree: React.FC<FileTreeProps> = ({
                 type="button"
                 aria-pressed={effectiveTypeFilter === 'text'}
                 onClick={() => setTypeFilter('text')}
-                className={`rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                className={`rounded-[7px] px-2 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                   effectiveTypeFilter === 'text'
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-white'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                    ? 'bg-[var(--green-soft)] text-[var(--green)]'
+                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
                 Text
@@ -483,10 +455,10 @@ export const FileTree: React.FC<FileTreeProps> = ({
                 type="button"
                 aria-pressed={effectiveTypeFilter === 'pdf'}
                 onClick={() => setTypeFilter('pdf')}
-                className={`rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                className={`rounded-[7px] px-2 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                   effectiveTypeFilter === 'pdf'
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-white'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                    ? 'bg-[var(--green-soft)] text-[var(--green)]'
+                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
                 PDF
@@ -497,10 +469,10 @@ export const FileTree: React.FC<FileTreeProps> = ({
                 type="button"
                 aria-pressed={effectiveTypeFilter === 'edited'}
                 onClick={() => setTypeFilter('edited')}
-                className={`rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                className={`rounded-[7px] px-2 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                   effectiveTypeFilter === 'edited'
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-white'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                    ? 'bg-[var(--green-soft)] text-[var(--green)]'
+                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
                 Edited
@@ -512,18 +484,23 @@ export const FileTree: React.FC<FileTreeProps> = ({
             type="button"
             onClick={() => setSortMode((prev) => (prev === 'name' ? 'size' : 'name'))}
             aria-label={`Sort files (currently by ${sortMode})`}
-            title={sortMode === 'name' ? 'Sorted by name — click to sort by size' : 'Sorted by size — click to sort by name'}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600"
+            title={
+              sortMode === 'name'
+                ? 'Sorted by name — click to sort by size'
+                : 'Sorted by size — click to sort by name'
+            }
+            className="inline-flex items-center gap-1 rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] hover:border-[var(--line-strong)] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--green)]"
           >
-            <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
+            <ArrowUpDown className="h-3 w-3 text-[var(--muted)]" aria-hidden="true" />
             <span>{sortMode === 'name' ? 'Name' : 'Size'}</span>
           </button>
         </div>
       </div>
 
-      <div className="max-h-[540px] overflow-y-auto py-1">
+      {/* Tree rows */}
+      <div className="max-h-[340px] lg:max-h-[560px] flex-1 overflow-y-auto px-2 py-2">
         {treeNodes.length === 0 ? (
-          <div className="px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400 space-y-2">
+          <div className="px-3 py-6 text-center text-xs text-[var(--muted)] space-y-2">
             <p>
               {query.trim()
                 ? `No files match "${query}".`
@@ -536,7 +513,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
                   setQuery('');
                   setTypeFilter('all');
                 }}
-                className="text-xs font-semibold text-blue-700 hover:underline dark:text-blue-400"
+                className="text-xs font-semibold text-[var(--green)] hover:underline"
               >
                 Reset filters
               </button>
@@ -547,7 +524,8 @@ export const FileTree: React.FC<FileTreeProps> = ({
         )}
       </div>
 
-      <div className="flex items-center justify-between gap-2 border-t border-slate-200 px-3 py-2 text-xs font-mono tabular-nums text-slate-500 dark:border-slate-800 dark:text-slate-400">
+      {/* Summary footer */}
+      <div className="flex items-center justify-between gap-2 border-t border-[var(--line)] px-3.5 py-2.5 font-mono text-[11px] tabular-nums text-[var(--muted)]">
         <span>
           {filteredFiles.length === files.length
             ? `${files.length} ${files.length === 1 ? 'file' : 'files'}`

@@ -22,7 +22,7 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ value, onChange })
     <div
       role="radiogroup"
       aria-label="Color theme"
-      className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800 shrink-0"
+      className="inline-flex items-center rounded-[11px] border border-[var(--line)] bg-[var(--surface)] p-0.5 shrink-0"
     >
       {OPTIONS.map(({ value: optValue, label, Icon }) => {
         const selected = value === optValue;
@@ -34,10 +34,10 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ value, onChange })
             aria-checked={selected}
             aria-label={`${label} theme`}
             onClick={() => onChange(optValue)}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600 ${
+            className={`inline-flex items-center gap-1.5 rounded-[9px] px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--green)] ${
               selected
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                ? 'bg-[var(--green-soft)] text-[var(--green)]'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
             <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden={true} />

@@ -19,28 +19,28 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
   leftText,
   rightText,
   defaultLayout = 'unified',
-  maxHeightClass = 'max-h-[540px]',
+  maxHeightClass = 'max-h-[560px]',
 }) => {
   const [layout, setLayout] = useState<DiffLayoutMode>(defaultLayout);
   const diff = useMemo(() => computeLineDiff(leftText, rightText), [leftText, rightText]);
 
   return (
-    <div className="divide-y divide-slate-200 dark:divide-slate-800">
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 px-4 py-2.5 text-xs dark:bg-slate-900/80">
+    <div className="divide-y divide-[var(--line)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--soft)] px-4 py-2.5 text-xs">
         <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums">
-          <span className="text-slate-600 dark:text-slate-300">
+          <span className="text-[var(--muted)]">
             {leftLabel} → {rightLabel}
           </span>
-          <span aria-hidden="true" className="text-slate-400">
+          <span aria-hidden="true" className="text-[var(--line-strong)]">
             ·
           </span>
-          <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+          <span className="font-semibold text-[var(--green)]">
             +{diff.addedCount} added
           </span>
-          <span aria-hidden="true" className="text-slate-400">
+          <span aria-hidden="true" className="text-[var(--line-strong)]">
             ·
           </span>
-          <span className="font-semibold text-rose-700 dark:text-rose-400">
+          <span className="font-semibold text-[var(--danger)]">
             -{diff.removedCount} removed
           </span>
         </div>
@@ -48,16 +48,16 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
         <div
           role="group"
           aria-label="Diff layout mode"
-          className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-800"
+          className="inline-flex items-center rounded-[10px] border border-[var(--line)] bg-[var(--surface)] p-0.5"
         >
           <button
             type="button"
             aria-pressed={layout === 'unified'}
             onClick={() => setLayout('unified')}
-            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1 rounded-[8px] px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
               layout === 'unified'
-                ? 'bg-blue-700 text-white'
-                : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700'
+                ? 'bg-[var(--green)] text-[var(--page)]'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
             <Rows3 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -67,10 +67,10 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
             type="button"
             aria-pressed={layout === 'split'}
             onClick={() => setLayout('split')}
-            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1 rounded-[8px] px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
               layout === 'split'
-                ? 'bg-blue-700 text-white'
-                : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700'
+                ? 'bg-[var(--green)] text-[var(--page)]'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
             <Columns2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -80,13 +80,13 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
       </div>
 
       {!diff.hasChanges ? (
-        <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+        <div className="p-8 text-center text-sm text-[var(--muted)]">
           No differences between {leftLabel.toLowerCase()} and {rightLabel.toLowerCase()}.
         </div>
       ) : layout === 'unified' ? (
         <div
           data-testid="diff-unified"
-          className={`${maxHeightClass} overflow-auto bg-white font-mono text-xs leading-relaxed dark:bg-slate-900`}
+          className={`${maxHeightClass} overflow-auto bg-[var(--surface)] font-mono text-xs leading-relaxed`}
         >
           <table className="w-full border-collapse">
             <caption className="sr-only">
@@ -99,24 +99,24 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
                     ? 'bg-emerald-50/90 text-emerald-950 dark:bg-emerald-950/45 dark:text-emerald-100'
                     : line.type === 'remove'
                       ? 'bg-rose-50/90 text-rose-950 dark:bg-rose-950/45 dark:text-rose-100'
-                      : 'text-slate-800 dark:text-slate-200';
+                      : 'text-[var(--ink)]';
                 const gutterClass =
                   line.type === 'add'
-                    ? 'bg-emerald-100/70 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                    ? 'bg-emerald-100/75 text-emerald-900 dark:bg-emerald-950/75 dark:text-emerald-300'
                     : line.type === 'remove'
-                      ? 'bg-rose-100/70 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
-                      : 'bg-slate-50 text-slate-400 dark:bg-slate-950/60 dark:text-slate-500';
+                      ? 'bg-rose-100/75 text-rose-900 dark:bg-rose-950/75 dark:text-rose-300'
+                      : 'bg-[var(--soft)] text-[var(--muted)]';
                 const marker = line.type === 'add' ? '+' : line.type === 'remove' ? '-' : ' ';
 
                 return (
                   <tr key={index} className={rowClass}>
                     <td
-                      className={`w-11 select-none border-r border-slate-200 px-2 py-0.5 text-right tabular-nums dark:border-slate-800 ${gutterClass}`}
+                      className={`w-11 select-none border-r border-[var(--line)] px-2 py-0.5 text-right tabular-nums ${gutterClass}`}
                     >
                       {line.oldLine ?? ''}
                     </td>
                     <td
-                      className={`w-11 select-none border-r border-slate-200 px-2 py-0.5 text-right tabular-nums dark:border-slate-800 ${gutterClass}`}
+                      className={`w-11 select-none border-r border-[var(--line)] px-2 py-0.5 text-right tabular-nums ${gutterClass}`}
                     >
                       {line.newLine ?? ''}
                     </td>
@@ -133,21 +133,21 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
       ) : (
         <div
           data-testid="diff-split"
-          className={`${maxHeightClass} overflow-auto bg-white font-mono text-xs leading-relaxed dark:bg-slate-900`}
+          className={`${maxHeightClass} overflow-auto bg-[var(--surface)] font-mono text-xs leading-relaxed`}
         >
           <table className="w-full table-fixed border-collapse min-w-[680px]">
             <caption className="sr-only">
               Side-by-side diff comparing {leftLabel} and {rightLabel}
             </caption>
-            <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300">
+            <thead className="sticky top-0 z-10 border-b border-[var(--line)] bg-[var(--soft)] text-[11px] font-semibold text-[var(--muted)]">
               <tr>
-                <th className="w-11 px-2 py-1.5 text-right border-r border-slate-200 dark:border-slate-800">
+                <th className="w-11 px-2 py-1.5 text-right border-r border-[var(--line)]">
                   Old
                 </th>
-                <th className="w-1/2 px-3 py-1.5 text-left border-r border-slate-200 dark:border-slate-800">
+                <th className="w-1/2 px-3 py-1.5 text-left border-r border-[var(--line)]">
                   {leftLabel}
                 </th>
-                <th className="w-11 px-2 py-1.5 text-right border-r border-slate-200 dark:border-slate-800">
+                <th className="w-11 px-2 py-1.5 text-right border-r border-[var(--line)]">
                   New
                 </th>
                 <th className="w-1/2 px-3 py-1.5 text-left">{rightLabel}</th>
@@ -159,24 +159,24 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
                   row.left.type === 'remove'
                     ? 'bg-rose-50/90 text-rose-950 dark:bg-rose-950/45 dark:text-rose-100'
                     : row.left.type === 'empty'
-                      ? 'bg-slate-100/70 dark:bg-slate-950/70'
-                      : 'text-slate-800 dark:text-slate-200';
+                      ? 'bg-[var(--soft)]'
+                      : 'text-[var(--ink)]';
                 const rightBg =
                   row.right.type === 'add'
                     ? 'bg-emerald-50/90 text-emerald-950 dark:bg-emerald-950/45 dark:text-emerald-100'
                     : row.right.type === 'empty'
-                      ? 'bg-slate-100/70 dark:bg-slate-950/70'
-                      : 'text-slate-800 dark:text-slate-200';
+                      ? 'bg-[var(--soft)]'
+                      : 'text-[var(--ink)]';
 
                 return (
-                  <tr key={idx} className="border-b border-slate-100/70 dark:border-slate-800/40">
-                    <td className="select-none border-r border-slate-200 bg-slate-50 px-2 py-0.5 text-right tabular-nums text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-500">
+                  <tr key={idx} className="border-b border-[var(--line)]/60">
+                    <td className="select-none border-r border-[var(--line)] bg-[var(--soft)] px-2 py-0.5 text-right tabular-nums text-[var(--muted)]">
                       {row.left.lineNumber ?? ''}
                     </td>
-                    <td className={`overflow-x-auto whitespace-pre border-r border-slate-200 px-3 py-0.5 dark:border-slate-800 ${leftBg}`}>
+                    <td className={`overflow-x-auto whitespace-pre border-r border-[var(--line)] px-3 py-0.5 ${leftBg}`}>
                       {row.left.type === 'remove' ? `- ${row.left.text}` : row.left.text || ' '}
                     </td>
-                    <td className="select-none border-r border-slate-200 bg-slate-50 px-2 py-0.5 text-right tabular-nums text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-500">
+                    <td className="select-none border-r border-[var(--line)] bg-[var(--soft)] px-2 py-0.5 text-right tabular-nums text-[var(--muted)]">
                       {row.right.lineNumber ?? ''}
                     </td>
                     <td className={`overflow-x-auto whitespace-pre px-3 py-0.5 ${rightBg}`}>

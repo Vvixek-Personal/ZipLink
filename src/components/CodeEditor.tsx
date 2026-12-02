@@ -99,29 +99,29 @@ function buildEditorTheme(mode: 'light' | 'dark'): Extension {
   const baseTheme = EditorView.theme(
     {
       '&': {
-        backgroundColor: isDark ? '#0f172a' : '#ffffff',
-        color: isDark ? '#e2e8f0' : '#0f172a',
+        backgroundColor: isDark ? '#161f19' : '#fcfdf9',
+        color: isDark ? '#eef3eb' : '#1b2e24',
         fontSize: '13px',
-        lineHeight: '1.6',
+        lineHeight: '1.65',
         fontFamily: 'var(--font-mono)',
       },
       '.cm-scroller': {
         fontFamily: 'var(--font-mono)',
         overflow: 'auto',
-        minHeight: '380px',
+        minHeight: '420px',
         maxHeight: '640px',
       },
       '.cm-content': {
-        padding: '12px 0',
-        caretColor: isDark ? '#60a5fa' : '#1d4ed8',
+        padding: '14px 0',
+        caretColor: isDark ? '#c2e795' : '#254936',
       },
       '.cm-line': {
-        padding: '0 16px 0 12px',
+        padding: '0 18px 0 14px',
       },
       '.cm-gutters': {
-        backgroundColor: isDark ? '#0b1120' : '#f8fafc',
-        color: isDark ? '#64748b' : '#64748b',
-        borderRight: isDark ? '1px solid #1e293b' : '1px solid #e2e8f0',
+        backgroundColor: isDark ? '#121a15' : '#f4f7f2',
+        color: isDark ? '#7c8c7f' : '#6b7a6e',
+        borderRight: isDark ? '1px solid #2a372d' : '1px solid #dce4dc',
         userSelect: 'none',
       },
       '.cm-lineNumbers .cm-gutterElement': {
@@ -130,25 +130,25 @@ function buildEditorTheme(mode: 'light' | 'dark'): Extension {
         fontVariantNumeric: 'tabular-nums',
       },
       '.cm-activeLine': {
-        backgroundColor: isDark ? 'rgba(51, 65, 85, 0.35)' : 'rgba(226, 232, 240, 0.45)',
+        backgroundColor: isDark ? 'rgba(194, 231, 149, 0.06)' : 'rgba(37, 73, 54, 0.045)',
       },
       '.cm-activeLineGutter': {
-        backgroundColor: isDark ? '#1e293b' : '#f1f5f9',
-        color: isDark ? '#cbd5e1' : '#334155',
+        backgroundColor: isDark ? '#1c2820' : '#eaf3e4',
+        color: isDark ? '#c2e795' : '#254936',
       },
       '&.cm-focused': {
         outline: 'none',
       },
       '.cm-selectionBackground, ::selection': {
-        backgroundColor: isDark ? 'rgba(59, 130, 246, 0.35) !important' : 'rgba(191, 219, 254, 0.85) !important',
+        backgroundColor: isDark ? 'rgba(194, 231, 149, 0.24) !important' : 'rgba(180, 220, 131, 0.52) !important',
       },
       '.cm-cursor': {
-        borderLeftColor: isDark ? '#60a5fa' : '#1d4ed8',
+        borderLeftColor: isDark ? '#c2e795' : '#254936',
         borderLeftWidth: '2px',
       },
       '.cm-matchingBracket': {
-        backgroundColor: isDark ? 'rgba(59, 130, 246, 0.25)' : 'rgba(59, 130, 246, 0.15)',
-        outline: isDark ? '1px solid #60a5fa' : '1px solid #2563eb',
+        backgroundColor: isDark ? 'rgba(194, 231, 149, 0.2)' : 'rgba(155, 199, 109, 0.28)',
+        outline: isDark ? '1px solid #c2e795' : '1px solid #254936',
       },
     },
     { dark: isDark },

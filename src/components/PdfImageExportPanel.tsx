@@ -326,21 +326,21 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
   return (
     <div className="p-5 space-y-5">
       <div className="space-y-1">
-        <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+        <h3 className="text-base font-semibold text-[var(--ink)]">
           Export PDF pages as images
         </h3>
-        <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+        <p className="text-xs leading-relaxed text-[var(--muted)]">
           Renders each selected page sequentially inside your browser as a separate, readable image
           file (for example{' '}
-          <code className="font-mono text-slate-800 dark:text-slate-200">
+          <code className="font-mono text-[var(--ink)]">
             {formatPageExportFilename(filename, 1, format)}
           </code>
           ) without altering the original PDF or running OCR.
         </p>
       </div>
 
-      <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
-        <strong className="font-semibold text-slate-900 dark:text-slate-100">
+      <div className="rounded-[12px] border border-[var(--line)] bg-[var(--soft)] px-4 py-3 text-xs leading-relaxed text-[var(--muted)]">
+        <strong className="font-semibold text-[var(--ink)]">
           Local conversion &amp; manual upload:
         </strong>{' '}
         Pages are rendered in your browser and are never sent to an AI model or external service.
@@ -350,11 +350,11 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
-        <fieldset className="rounded-lg border border-slate-200 p-3.5 space-y-2.5 dark:border-slate-800">
-          <legend className="px-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
+        <fieldset className="rounded-[12px] border border-[var(--line)] bg-[var(--soft)]/50 p-3.5 space-y-2.5 accent-[var(--green)]">
+          <legend className="px-1 text-xs font-semibold text-[var(--ink)]">
             Pages to export
           </legend>
-          <label className="flex items-center gap-2 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
+          <label className="flex items-center gap-2 text-xs text-[var(--ink)] cursor-pointer">
             <input
               type="radio"
               name="img-export-scope"
@@ -364,7 +364,7 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
             />
             <span>All pages (1&ndash;{totalPages})</span>
           </label>
-          <label className="flex items-center gap-2 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
+          <label className="flex items-center gap-2 text-xs text-[var(--ink)] cursor-pointer">
             <input
               type="radio"
               name="img-export-scope"
@@ -374,7 +374,7 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
             />
             <span>Current page (Page {currentPage})</span>
           </label>
-          <label className="flex items-center gap-2 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
+          <label className="flex items-center gap-2 text-xs text-[var(--ink)] cursor-pointer">
             <input
               type="radio"
               name="img-export-scope"
@@ -396,17 +396,17 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
                 value={rangeInput}
                 onChange={(e) => setRangeInput(e.target.value)}
                 placeholder="e.g. 1-3, 5"
-                className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                className="w-full rounded-[8px] border border-[var(--line)] bg-[var(--surface-raised)] px-2.5 py-1.5 font-mono text-xs text-[var(--ink)] focus:border-[var(--green)] focus:outline-none"
               />
             </div>
           )}
         </fieldset>
 
-        <fieldset className="rounded-lg border border-slate-200 p-3.5 space-y-2.5 dark:border-slate-800">
-          <legend className="px-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
+        <fieldset className="rounded-[12px] border border-[var(--line)] bg-[var(--soft)]/50 p-3.5 space-y-2.5 accent-[var(--green)]">
+          <legend className="px-1 text-xs font-semibold text-[var(--ink)]">
             Image format
           </legend>
-          <label className="flex items-start gap-2 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
+          <label className="flex items-start gap-2 text-xs text-[var(--ink)] cursor-pointer">
             <input
               type="radio"
               name="img-export-format"
@@ -417,12 +417,12 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
             />
             <span>
               <strong className="font-semibold">PNG</strong> (.png)
-              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+              <span className="block text-[11px] text-[var(--muted)]">
                 Lossless sharp text &amp; diagrams
               </span>
             </span>
           </label>
-          <label className="flex items-start gap-2 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
+          <label className="flex items-start gap-2 text-xs text-[var(--ink)] cursor-pointer">
             <input
               type="radio"
               name="img-export-format"
@@ -433,18 +433,18 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
             />
             <span>
               <strong className="font-semibold">JPEG</strong> (.jpg)
-              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+              <span className="block text-[11px] text-[var(--muted)]">
                 Smaller files for scanned photos
               </span>
             </span>
           </label>
         </fieldset>
 
-        <fieldset className="rounded-lg border border-slate-200 p-3.5 space-y-2.5 dark:border-slate-800">
-          <legend className="px-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
+        <fieldset className="rounded-[12px] border border-[var(--line)] bg-[var(--soft)]/50 p-3.5 space-y-2.5 accent-[var(--green)]">
+          <legend className="px-1 text-xs font-semibold text-[var(--ink)]">
             Resolution
           </legend>
-          <label className="flex items-start gap-2 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
+          <label className="flex items-start gap-2 text-xs text-[var(--ink)] cursor-pointer">
             <input
               type="radio"
               name="img-export-res"
@@ -455,12 +455,12 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
             />
             <span>
               <strong className="font-semibold">Standard</strong> (1.5&times; &middot; ~108 DPI)
-              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+              <span className="block text-[11px] text-[var(--muted)]">
                 Balanced speed &amp; file size
               </span>
             </span>
           </label>
-          <label className="flex items-start gap-2 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
+          <label className="flex items-start gap-2 text-xs text-[var(--ink)] cursor-pointer">
             <input
               type="radio"
               name="img-export-res"
@@ -471,7 +471,7 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
             />
             <span>
               <strong className="font-semibold">High</strong> (2.5&times; &middot; ~180 DPI)
-              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+              <span className="block text-[11px] text-[var(--muted)]">
                 Crisper small print, larger files
               </span>
             </span>
@@ -480,8 +480,8 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
       </div>
 
       {preflightCheck.ok ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs dark:border-slate-800 dark:bg-slate-950/50">
-          <div className="space-y-0.5 font-mono tabular-nums text-slate-700 dark:text-slate-300">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--line)] bg-[var(--soft)] px-4 py-3 text-xs">
+          <div className="space-y-0.5 font-mono tabular-nums text-[var(--ink)]">
             <div>
               Selected: <strong>{resolvedPages.pages.length}</strong>{' '}
               {resolvedPages.pages.length === 1 ? 'page' : 'pages'}
@@ -490,7 +490,7 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
                 : ''}
             </div>
             {preflightCheck.totalEstBytes !== null && preflightCheck.perPageEstBytes !== null && (
-              <div className="text-slate-500 dark:text-slate-400">
+              <div className="text-[var(--muted)]">
                 Estimated size: ~{formatBytes(preflightCheck.perPageEstBytes)}/page (~
                 {formatBytes(preflightCheck.totalEstBytes)} total)
               </div>
@@ -502,7 +502,7 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
               <button
                 type="button"
                 onClick={handleCancelExport}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-slate-800 dark:text-red-400 dark:hover:bg-red-950/50"
+                className="inline-flex items-center gap-1.5 rounded-[10px] border border-[var(--danger)]/40 bg-[var(--surface)] px-3.5 py-2 text-xs font-semibold text-[var(--danger)] hover:bg-[var(--danger-soft)] whitespace-nowrap"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Cancel</span>
@@ -511,7 +511,7 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void handleStartExport()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                className="inline-flex items-center gap-1.5 rounded-[10px] bg-[var(--green)] px-4 py-2 text-xs font-semibold text-[var(--page)] hover:bg-[var(--green-hover)] whitespace-nowrap"
               >
                 <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
@@ -525,7 +525,7 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
       ) : (
         <div
           role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
+          className="rounded-[12px] border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-4 py-3 text-xs text-[var(--danger)]"
         >
           {preflightCheck.error}
         </div>
@@ -534,20 +534,20 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
       {isExporting && (
         <div
           aria-live="polite"
-          className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-2 dark:border-slate-800 dark:bg-slate-950/60"
+          className="rounded-[12px] border border-[var(--line)] bg-[var(--soft)] p-3.5 space-y-2"
         >
-          <div className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300">
+          <div className="flex items-center justify-between text-xs font-medium text-[var(--ink)]">
             <span className="inline-flex items-center gap-2">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700 dark:text-blue-400" aria-hidden="true" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--green)]" aria-hidden="true" />
               <span>
                 Rendering page {progress.currentPageNum} ({progress.done + 1} of {progress.total})...
               </span>
             </span>
             <span className="font-mono tabular-nums">{progressPct}%</span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface)] border border-[var(--line)]">
             <div
-              className="h-full bg-blue-700 dark:bg-blue-500 transition-[width] duration-150"
+              className="h-full bg-[var(--green)] transition-[width] duration-150"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -557,16 +557,16 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
       {exportError && (
         <div
           role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
+          className="rounded-[12px] border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-4 py-3 text-xs text-[var(--danger)]"
         >
           {exportError}
         </div>
       )}
 
       {exportedImages.length > 0 && (
-        <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+        <div className="space-y-3 border-t border-[var(--line)] pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 font-mono tabular-nums">
+            <div className="text-xs font-semibold text-[var(--ink)] font-mono tabular-nums">
               Ready: {exportedImages.length} {exportedImages.length === 1 ? 'image' : 'images'} (
               {formatBytes(actualTotalBytes)} total)
             </div>
@@ -577,7 +577,7 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
                     type="button"
                     disabled={isExporting}
                     onClick={() => void handleDownloadAllIndividually()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                    className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)] hover:bg-[var(--soft)] disabled:opacity-50 whitespace-nowrap"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Download all individually</span>
@@ -586,7 +586,7 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
                     type="button"
                     disabled={isExporting || zipBusy}
                     onClick={() => void handleDownloadZip()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                    className="inline-flex items-center gap-1.5 rounded-[9px] bg-[var(--green)] px-3.5 py-1.5 text-xs font-semibold text-[var(--page)] hover:bg-[var(--green-hover)] disabled:opacity-50 whitespace-nowrap"
                   >
                     <FolderArchive className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>
@@ -598,17 +598,17 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
             </div>
           </div>
 
-          <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white max-h-72 overflow-y-auto dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-950/60">
+          <ul className="divide-y divide-[var(--line)] rounded-[12px] border border-[var(--line)] bg-[var(--soft)]/50 max-h-72 overflow-y-auto">
             {exportedImages.map((img) => (
               <li
                 key={img.filename}
                 className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
               >
                 <div className="min-w-0">
-                  <div className="font-mono font-medium text-slate-900 dark:text-slate-100 truncate">
+                  <div className="font-mono font-medium text-[var(--ink)] truncate">
                     {img.filename}
                   </div>
-                  <div className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                  <div className="font-mono text-[11px] tabular-nums text-[var(--muted)]">
                     Page {img.pageNumber} &middot; {img.widthPx}&times;{img.heightPx} px &middot;{' '}
                     {formatBytes(img.sizeBytes)}
                   </div>
@@ -616,7 +616,7 @@ export const PdfImageExportPanel: React.FC<PdfImageExportPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => triggerBlobDownload(img.objectUrl, img.filename)}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                  className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)] whitespace-nowrap"
                 >
                   <Download className="h-3 w-3" aria-hidden="true" />
                   <span>Download</span>
