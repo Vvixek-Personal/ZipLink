@@ -774,6 +774,28 @@ export const ShareView: React.FC<ShareViewProps> = ({
     }
   };
 
+  const shareImages = useMemo(
+    () => (share ? share.files.filter((f) => SAFE_RASTER_IMAGE_EXT.test(f.relativePath)) : []),
+    [share],
+  );
+
+  useEffect(() => {
+    if (lightboxIndex === null || shareImages.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') {
+        setLightboxIndex((curr) =>
+          curr === null ? null : (curr + 1) % shareImages.length,
+        );
+      } else if (e.key === 'ArrowLeft') {
+        setLightboxIndex((curr) =>
+          curr === null ? null : (curr - 1 + shareImages.length) % shareImages.length,
+        );
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxIndex, shareImages.length]);
+
   if (loading) {
     return (
       <div className="space-y-6" aria-busy="true" aria-label="Loading shared archive">
@@ -838,26 +860,8 @@ export const ShareView: React.FC<ShareViewProps> = ({
   const editedCount = share.files.filter((f) => f.isEdited).length;
   const isSinglePdfShare =
     share.files.length === 1 && isPdfFilename(share.files[0].relativePath);
-  const shareImages = share.files.filter((f) => SAFE_RASTER_IMAGE_EXT.test(f.relativePath));
   const isImageOnlyShare = shareImages.length > 0 && shareImages.length === share.files.length;
   const shareKind = detectShareKind(share.archiveName, share.files);
-
-  useEffect(() => {
-    if (lightboxIndex === null || shareImages.length === 0) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight') {
-        setLightboxIndex((curr) =>
-          curr === null ? null : (curr + 1) % shareImages.length,
-        );
-      } else if (e.key === 'ArrowLeft') {
-        setLightboxIndex((curr) =>
-          curr === null ? null : (curr - 1 + shareImages.length) % shareImages.length,
-        );
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxIndex, shareImages.length]);
 
   const imagePreviewUrl = (fileId: string) =>
     `/api/shares/${encodeURIComponent(share.shareId)}/files/${encodeURIComponent(fileId)}/image`;
