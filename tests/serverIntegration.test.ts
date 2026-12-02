@@ -672,3 +672,79 @@ test('Single PDF upload creates read-only share, rejects fake PDFs, serves bundl
   }
 });
 
+test('Shared link /s/:shareId returns SSR HTML for non-JS AI fetchers, supports Markdown/llms.txt/robots.txt, escapes XSS, and returns 404/410 on missing/expired shares', async () => {
+  const srv = await startTestServer();
+  try {
+    const startMs = Date.UTC(2026, 10, 21, 12, 0, 0);
+    srv.setNow(startMs);
+
+    // 1. /robots.txt allows /s/ and disallows /api/ and /delete/
+    const robotsRes = await fetch(`${srv.baseUrl}/robots.txt`);
+    assert.equal(robotsRes.status, 200);
+    assert.match(robotsRes.headers.get('content-type') || '', /text\/plain/);
+    const robotsTxt = await robotsRes.text();
+    assert.match(robotsTxt, /Allow:\s*\/s\//);
+    assert.match(robotsTxt, /Disallow:\s*\/api\//);
+    assert.match(robotsTxt, /Disallow:\s*\/delete\//);
+
+    // 2. Upload archive including potentially unsafe HTML filename/content
+    const archive = zipSync({
+      'src/main.ts': strToU8('export const aiVisible = "hello-from-ssr";\n'),
+      'public/evil<script>test.html': strToU8('<script>window.__xss=1</script>'),
+    });
+    const upRes = await uploadZip(srv.baseUrl, archive, 'ssr-archive.zip', '24h');
+    assert.equal(upRes.status, 201);
+    const created = (await upRes.json()) as { shareId: string };
+
+    // 3. Direct GET /s/:shareId (default browser/crawler HTML) returns readable SSR HTML inside #root
+    const ssrRes = await fetch(`${srv.baseUrl}/s/${created.shareId}`);
+    assert.equal(ssrRes.status, 200);
+    assert.match(ssrRes.headers.get('content-type') || '', /text\/html/);
+    assert.equal(ssrRes.headers.get('access-control-allow-origin'), '*');
+    assert.match(ssrRes.headers.get('x-robots-tag') || '', /noindex/);
+    const ssrHtml = await ssrRes.text();
+    assert.ok(ssrHtml.includes('ssr-archive.zip'));
+    assert.ok(ssrHtml.includes('src/main.ts'));
+    assert.ok(ssrHtml.includes('hello-from-ssr'));
+    assert.ok(ssrHtml.includes(`/s/${created.shareId}/context.md`));
+    assert.equal(ssrHtml.includes('<script>window.__xss'), false);
+    assert.equal(ssrHtml.includes('<script>test.html'), false);
+
+    // 4. AI-friendly Markdown & llms.txt endpoints + Accept: text/markdown negotiation
+    const mdAcceptRes = await fetch(`${srv.baseUrl}/s/${created.shareId}`, {
+      headers: { Accept: 'text/markdown, text/plain;q=0.9' },
+    });
+    assert.equal(mdAcceptRes.status, 200);
+    assert.match(mdAcceptRes.headers.get('content-type') || '', /text\/markdown/);
+    const mdAcceptBody = await mdAcceptRes.text();
+    assert.ok(mdAcceptBody.includes('# ssr-archive.zip'));
+    assert.ok(mdAcceptBody.includes('hello-from-ssr'));
+
+    const dotMdRes = await fetch(`${srv.baseUrl}/s/${created.shareId}.md`);
+    assert.equal(dotMdRes.status, 200);
+    assert.match(dotMdRes.headers.get('content-type') || '', /text\/markdown/);
+    assert.ok((await dotMdRes.text()).includes('hello-from-ssr'));
+
+    const llmsRes = await fetch(`${srv.baseUrl}/s/${created.shareId}/llms.txt`);
+    assert.equal(llmsRes.status, 200);
+    assert.match(llmsRes.headers.get('content-type') || '', /text\/markdown/);
+    assert.ok((await llmsRes.text()).includes('hello-from-ssr'));
+
+    // 5. Missing share returns 404 HTML page (not empty 200 SPA shell)
+    const missingRes = await fetch(`${srv.baseUrl}/s/missing_share_id_1234`);
+    assert.equal(missingRes.status, 404);
+    assert.match(missingRes.headers.get('content-type') || '', /text\/html/);
+    assert.match(await missingRes.text(), /Share link unavailable/);
+
+    // 6. Expired share returns 410 HTML page
+    srv.setNow(startMs + 25 * 60 * 60 * 1000);
+    const expiredRes = await fetch(`${srv.baseUrl}/s/${created.shareId}`);
+    assert.equal(expiredRes.status, 410);
+    assert.match(expiredRes.headers.get('content-type') || '', /text\/html/);
+    assert.match(await expiredRes.text(), /Share link expired/);
+  } finally {
+    await srv.close();
+  }
+});
+
+

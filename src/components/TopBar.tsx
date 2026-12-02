@@ -7,6 +7,7 @@ interface TopBarProps {
   onNavigateHome: () => void;
   themePreference: ThemePreference;
   onThemeChange: (next: ThemePreference) => void;
+  wideContainer?: boolean;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -14,6 +15,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onNavigateHome,
   themePreference,
   onThemeChange,
+  wideContainer = false,
 }) => {
   const handleHomeClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault();
@@ -22,7 +24,11 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:gap-8 sm:px-6">
+      <div
+        className={`mx-auto flex items-center justify-between gap-4 px-4 py-3.5 sm:gap-8 sm:px-6 ${
+          wideContainer ? 'max-w-[1600px]' : 'max-w-7xl'
+        }`}
+      >
         <a
           href="/"
           onClick={handleHomeClick}

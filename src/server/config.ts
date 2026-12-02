@@ -10,6 +10,7 @@ export interface ZipLinkConfig extends AppLimitsInfo {
   gcsBucket: string;
   gcpProjectId: string;
   firestoreCollection: string;
+  firestoreDatabaseId: string;
 }
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number {
@@ -36,6 +37,9 @@ export function loadConfig(overrides: Partial<ZipLinkConfig> = {}): ZipLinkConfi
     firestoreCollection:
       overrides.firestoreCollection ??
       (process.env.FIRESTORE_COLLECTION || 'ziplink_shares').trim(),
+    firestoreDatabaseId:
+      overrides.firestoreDatabaseId ??
+      (process.env.FIRESTORE_DATABASE_ID || '').trim(),
     maxCompressedBytes:
       overrides.maxCompressedBytes ??
       parsePositiveInt(process.env.ZIPLINK_MAX_COMPRESSED_BYTES, 50 * 1024 * 1024),

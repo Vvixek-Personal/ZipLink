@@ -407,12 +407,20 @@ export class GcsFirestoreStorageProvider implements StorageProvider {
   private readonly bucketName: string;
   private readonly collectionName: string;
 
-  constructor(config: { bucketName: string; projectId?: string; collectionName: string }) {
+  constructor(config: {
+    bucketName: string;
+    projectId?: string;
+    collectionName: string;
+    databaseId?: string;
+  }) {
     this.bucketName = config.bucketName;
     this.collectionName = config.collectionName;
     this.storage = new GcsStorage(config.projectId ? { projectId: config.projectId } : undefined);
+    const firestoreSettings: { projectId?: string; databaseId?: string } = {};
+    if (config.projectId) firestoreSettings.projectId = config.projectId;
+    if (config.databaseId) firestoreSettings.databaseId = config.databaseId;
     this.firestore = new Firestore(
-      config.projectId ? { projectId: config.projectId } : undefined,
+      Object.keys(firestoreSettings).length > 0 ? firestoreSettings : undefined,
     );
   }
 
@@ -700,6 +708,7 @@ export function createStorageProvider(config: ZipLinkConfig): StorageProvider {
       bucketName: config.gcsBucket,
       projectId: config.gcpProjectId || undefined,
       collectionName: config.firestoreCollection,
+      databaseId: config.firestoreDatabaseId || undefined,
     });
   }
   return new LocalStorageProvider(config.dataDir);

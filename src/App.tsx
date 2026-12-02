@@ -109,7 +109,7 @@ export default function App() {
         meta.name = 'robots';
         document.head.appendChild(meta);
       }
-      meta.content = 'noindex, nofollow, noarchive';
+      meta.content = 'noindex';
     } else if (meta) {
       meta.remove();
     }
@@ -141,6 +141,9 @@ export default function App() {
   const activeTopBarRoute =
     route.view === 'share' ? 'share' : route.view === 'delete' ? 'delete' : 'upload';
 
+  const isShareView = route.view === 'share';
+  const containerWidthClass = isShareView ? 'max-w-[1600px]' : 'max-w-7xl';
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <TopBar
@@ -148,9 +151,10 @@ export default function App() {
         onNavigateHome={handleNavigateHome}
         themePreference={themePreference}
         onThemeChange={setThemePreference}
+        wideContainer={isShareView}
       />
 
-      <main className="flex-1 mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
+      <main className={`flex-1 mx-auto w-full ${containerWidthClass} px-4 py-8 sm:px-6 sm:py-10`}>
         {route.view === 'upload' && !uploadSuccess && (
           <UploadWorkspace
             limits={limits}
@@ -195,7 +199,9 @@ export default function App() {
       </main>
 
       <footer className="border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-5 text-xs text-slate-500 dark:text-slate-400 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div
+          className={`mx-auto flex ${containerWidthClass} flex-col gap-2 px-4 py-5 text-xs text-slate-500 dark:text-slate-400 sm:flex-row sm:items-center sm:justify-between sm:px-6`}
+        >
           <span>
             ZipLink · Unlisted, expiring archive sharing, code editor &amp; deterministic context.md
           </span>

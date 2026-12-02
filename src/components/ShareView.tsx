@@ -10,6 +10,7 @@ import {
   GitCompare,
   KeyRound,
   Lock,
+  PanelLeftOpen,
   Pencil,
   Redo2,
   RotateCcw,
@@ -29,7 +30,14 @@ import type {
 import { formatBytes } from '../shared/zipSecurity.ts';
 import { isPdfFilename } from '../shared/pdfUtils.ts';
 import { detectLanguageFromPath } from '../shared/language.ts';
-import { formatUtcDate } from '../utils/fileTree.ts';
+import {
+  clampSidebarWidth,
+  formatUtcDate,
+  SIDEBAR_WIDTH_DEFAULT,
+  SIDEBAR_WIDTH_MAX,
+  SIDEBAR_WIDTH_MIN,
+  SIDEBAR_WIDTH_WIDE,
+} from '../utils/fileTree.ts';
 import { FileTree } from './FileTree.tsx';
 import { CodeEditor, type CodeEditorHandle } from './CodeEditor.tsx';
 import { DiffViewer } from './DiffViewer.tsx';
@@ -156,8 +164,92 @@ export const ShareView: React.FC<ShareViewProps> = ({
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('ziplink-sidebar-collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem('ziplink-sidebar-width');
+      return raw ? clampSidebarWidth(Number.parseInt(raw, 10)) : SIDEBAR_WIDTH_DEFAULT;
+    } catch {
+      return SIDEBAR_WIDTH_DEFAULT;
+    }
+  });
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+
   const previewSectionRef = useRef<HTMLElement>(null);
   const editorRef = useRef<CodeEditorHandle>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ziplink-sidebar-collapsed', sidebarCollapsed ? '1' : '0');
+    } catch {
+      // Ignore storage failures
+    }
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ziplink-sidebar-width', String(sidebarWidth));
+    } catch {
+      // Ignore storage failures
+    }
+  }, [sidebarWidth]);
+
+  const handleWidenToggle = useCallback(() => {
+    setSidebarWidth((prev) =>
+      prev < 400 ? SIDEBAR_WIDTH_WIDE : SIDEBAR_WIDTH_DEFAULT,
+    );
+  }, []);
+
+  const handleSplitterPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.currentTarget.focus();
+      const startX = e.clientX;
+      const startWidth = sidebarWidth;
+      setIsResizingSidebar(true);
+
+      const handleMove = (moveEvent: PointerEvent) => {
+        const delta = moveEvent.clientX - startX;
+        setSidebarWidth(clampSidebarWidth(startWidth + delta));
+      };
+
+      const handleUp = () => {
+        setIsResizingSidebar(false);
+        window.removeEventListener('pointermove', handleMove);
+        window.removeEventListener('pointerup', handleUp);
+      };
+
+      window.addEventListener('pointermove', handleMove);
+      window.addEventListener('pointerup', handleUp);
+    },
+    [sidebarWidth],
+  );
+
+  const handleSplitterKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setSidebarWidth((w) => clampSidebarWidth(w - 24));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setSidebarWidth((w) => clampSidebarWidth(w + 24));
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        setSidebarWidth(SIDEBAR_WIDTH_MIN);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        setSidebarWidth(SIDEBAR_WIDTH_MAX);
+      }
+    },
+    [],
+  );
 
   const activeFile =
     selectedView.kind === 'file'
@@ -655,9 +747,9 @@ export const ShareView: React.FC<ShareViewProps> = ({
     return (
       <div className="space-y-6" aria-busy="true" aria-label="Loading shared archive">
         <div className="h-24 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
-        <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
-          <div className="h-96 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
-          <div className="h-96 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
+        <div className="flex flex-col gap-6 lg:flex-row">
+          <div className="h-96 animate-pulse rounded-xl border border-slate-200 bg-white lg:w-[300px] lg:shrink-0 dark:border-slate-800 dark:bg-slate-900" />
+          <div className="h-96 flex-1 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
         </div>
       </div>
     );
@@ -830,31 +922,85 @@ export const ShareView: React.FC<ShareViewProps> = ({
         )}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[300px_1fr] lg:items-start">
-        <FileTree
-          files={share.files}
-          selectedView={selectedView}
-          dirtyFileId={isDirty && activeFile ? activeFile.id : null}
-          onSelectContext={() => guardedAction({ type: 'selectContext' })}
-          onSelectManifest={() => guardedAction({ type: 'selectManifest' })}
-          onSelectFile={(f) => guardedAction({ type: 'selectFile', file: f })}
-        />
+      <div
+        data-testid="share-workspace-layout"
+        data-sidebar-collapsed={sidebarCollapsed ? 'true' : 'false'}
+        data-sidebar-width={sidebarWidth}
+        className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-0"
+      >
+        {!sidebarCollapsed && (
+          <>
+            <div
+              data-testid="share-sidebar-container"
+              style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
+              className="w-full lg:w-[var(--sidebar-w)] lg:shrink-0"
+            >
+              <FileTree
+                files={share.files}
+                selectedView={selectedView}
+                dirtyFileId={isDirty && activeFile ? activeFile.id : null}
+                sidebarWidth={sidebarWidth}
+                onWidenToggle={handleWidenToggle}
+                onCollapseSidebar={() => setSidebarCollapsed(true)}
+                onSelectContext={() => guardedAction({ type: 'selectContext' })}
+                onSelectManifest={() => guardedAction({ type: 'selectManifest' })}
+                onSelectFile={(f) => guardedAction({ type: 'selectFile', file: f })}
+                onDownloadFile={(f) => guardedAction({ type: 'downloadFile', file: f })}
+              />
+            </div>
+
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize files sidebar"
+              aria-valuemin={SIDEBAR_WIDTH_MIN}
+              aria-valuemax={SIDEBAR_WIDTH_MAX}
+              aria-valuenow={sidebarWidth}
+              tabIndex={0}
+              title="Drag or use Left/Right arrow keys to resize files panel"
+              onPointerDown={handleSplitterPointerDown}
+              onKeyDown={handleSplitterKeyDown}
+              onDoubleClick={handleWidenToggle}
+              className="hidden lg:flex w-4 shrink-0 self-stretch cursor-col-resize items-center justify-center group focus-visible:outline-none"
+            >
+              <span
+                className={`h-full min-h-[280px] transition-colors ${
+                  isResizingSidebar
+                    ? 'w-0.5 bg-blue-600 dark:bg-blue-400'
+                    : 'w-px bg-slate-200 group-hover:w-0.5 group-hover:bg-blue-500 group-focus-visible:w-0.5 group-focus-visible:bg-blue-600 dark:bg-slate-800 dark:group-hover:bg-blue-400'
+                }`}
+              />
+            </div>
+          </>
+        )}
 
         <section
           ref={previewSectionRef}
           aria-label="Code viewer and editor"
-          className="min-w-0 rounded-xl border border-slate-200 bg-white overflow-hidden dark:border-slate-800 dark:bg-slate-900"
+          className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white overflow-hidden dark:border-slate-800 dark:bg-slate-900"
         >
           {selectedView.kind === 'context' && (
             <div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-                <div className="min-w-0">
-                  <h2 className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    context.md
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Generated output (read-only) · Rebuilt automatically when saved files change
-                  </p>
+                <div className="flex min-w-0 items-center gap-3">
+                  {sidebarCollapsed && (
+                    <button
+                      type="button"
+                      onClick={() => setSidebarCollapsed(false)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600"
+                    >
+                      <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Show files ({share.files.length})</span>
+                    </button>
+                  )}
+                  <div className="min-w-0">
+                    <h2 className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      context.md
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Generated output (read-only) · Rebuilt automatically when saved files change
+                    </p>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -921,13 +1067,25 @@ export const ShareView: React.FC<ShareViewProps> = ({
           {selectedView.kind === 'manifest' && (
             <div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-                <div>
-                  <h2 className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    manifest.json
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Generated output (read-only) · Index of files, sizes, hashes, and edit versions
-                  </p>
+                <div className="flex min-w-0 items-center gap-3">
+                  {sidebarCollapsed && (
+                    <button
+                      type="button"
+                      onClick={() => setSidebarCollapsed(false)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600"
+                    >
+                      <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Show files ({share.files.length})</span>
+                    </button>
+                  )}
+                  <div className="min-w-0">
+                    <h2 className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      manifest.json
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Generated output (read-only) · Index of files, sizes, hashes, and edit versions
+                    </p>
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -994,11 +1152,22 @@ export const ShareView: React.FC<ShareViewProps> = ({
               {/* File header & metadata */}
               <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 break-all">
-                        {activeFile.relativePath}
-                      </h2>
+                  <div className="flex min-w-0 items-start gap-3">
+                    {sidebarCollapsed && (
+                      <button
+                        type="button"
+                        onClick={() => setSidebarCollapsed(false)}
+                        className="mt-0.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-600"
+                      >
+                        <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Show files ({share.files.length})</span>
+                      </button>
+                    )}
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 break-all">
+                          {activeFile.relativePath}
+                        </h2>
                       {isDirty && (
                         <span
                           data-testid="unsaved-indicator"
@@ -1043,6 +1212,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                       )}
                     </div>
                   </div>
+                </div>
 
                   {/* Primary file actions */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
