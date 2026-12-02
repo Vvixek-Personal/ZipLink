@@ -23,7 +23,8 @@ export function loadConfig(overrides: Partial<ZipLinkConfig> = {}): ZipLinkConfi
   const gcsBucket = overrides.gcsBucket ?? (process.env.GCS_BUCKET || '').trim();
   const requestedDriver = process.env.STORAGE_DRIVER?.trim().toLowerCase();
   const storageDriver: 'local' | 'gcs' =
-    overrides.storageDriver ?? (requestedDriver === 'gcs' && gcsBucket ? 'gcs' : 'local');
+    overrides.storageDriver ??
+    (gcsBucket && requestedDriver !== 'local' ? 'gcs' : 'local');
 
   const dataDir =
     overrides.dataDir ?? path.resolve(process.cwd(), process.env.ZIPLINK_DATA_DIR || 'data');

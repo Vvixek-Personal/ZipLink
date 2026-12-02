@@ -18,6 +18,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import type { ShareFileEntry } from '../shared/types.ts';
 import { formatBytes } from '../shared/zipSecurity.ts';
 import { isPdfFilename } from '../shared/pdfUtils.ts';
@@ -189,11 +190,19 @@ export const FileTree: React.FC<FileTreeProps> = ({
               {node.fileCount}
             </span>
           </button>
-          {isExpanded && (
-            <ul className="mt-0.5 space-y-0.5">
-              {node.children.map((child) => renderNode(child, depth + 1))}
-            </ul>
-          )}
+          <AnimatePresence initial={false}>
+            {isExpanded && (
+              <motion.ul
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                className="mt-0.5 space-y-0.5"
+              >
+                {node.children.map((child) => renderNode(child, depth + 1))}
+              </motion.ul>
+            )}
+          </AnimatePresence>
         </li>
       );
     }

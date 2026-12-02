@@ -6,6 +6,7 @@ import { Storage as GcsStorage } from '@google-cloud/storage';
 import { Firestore } from '@google-cloud/firestore';
 import type { ShareRecord } from '../shared/types.ts';
 import type { ZipLinkConfig } from './config.ts';
+import { isValidExpiryOption, resolveExpiryTimestamp } from '../shared/zipSecurity.ts';
 
 const SAFE_ID_REGEX = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -13,9 +14,57 @@ export function isSafeStorageId(id: string): boolean {
   return SAFE_ID_REGEX.test(id);
 }
 
-function normalizeShareRecord(raw: ShareRecord): ShareRecord {
+function coerceEpochMs(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const n = Number.parseInt(trimmed, 10);
+      if (Number.isFinite(n)) return n;
+    }
+    const parsed = Date.parse(trimmed);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  if (value && typeof value === 'object') {
+    const maybeTs = value as { toMillis?: () => number; seconds?: number };
+    if (typeof maybeTs.toMillis === 'function') {
+      const ms = maybeTs.toMillis();
+      if (Number.isFinite(ms)) return ms;
+    }
+    if (typeof maybeTs.seconds === 'number' && Number.isFinite(maybeTs.seconds)) {
+      return maybeTs.seconds * 1000;
+    }
+  }
+  return null;
+}
+
+export function normalizeShareRecord(raw: ShareRecord & { expireAtDate?: unknown }): ShareRecord {
+  const expiryOption = isValidExpiryOption(raw.expiryOption) ? raw.expiryOption : '7d';
+  const createdMs = coerceEpochMs(raw.createdAt) ?? Date.now();
+  const createdAt =
+    typeof raw.createdAt === 'string' && Number.isFinite(Date.parse(raw.createdAt))
+      ? raw.createdAt
+      : new Date(createdMs).toISOString();
+
+  const resolvedExpiresMs =
+    coerceEpochMs(raw.expiresAtMs) ??
+    coerceEpochMs(raw.expiresAt) ??
+    coerceEpochMs(raw.expireAtDate) ??
+    resolveExpiryTimestamp(expiryOption, createdMs).expiresAtMs;
+
+  const expiresAt =
+    typeof raw.expiresAt === 'string' && Number.isFinite(Date.parse(raw.expiresAt))
+      ? raw.expiresAt
+      : new Date(resolvedExpiresMs).toISOString();
+
   return {
     ...raw,
+    createdAt,
+    expiresAt,
+    expiresAtMs: resolvedExpiresMs,
+    expiryOption,
     editTokenHash: raw.editTokenHash ?? '',
     files: (raw.files ?? []).map((f) => ({
       ...f,
@@ -179,11 +228,10 @@ export class LocalStorageProvider implements StorageProvider {
         }
       }
 
-      await fsp.writeFile(this.resolveBlobFilePath(share.shareId, 'context.md'), contextMd, 'utf8');
-      await fsp.writeFile(
+      await this.writeBlobAtomic(this.resolveBlobFilePath(share.shareId, 'context.md'), contextMd);
+      await this.writeBlobAtomic(
         this.resolveBlobFilePath(share.shareId, 'manifest.json'),
         manifestJson,
-        'utf8',
       );
 
       await this.writeShareMetadataAtomic(share);
@@ -387,11 +435,26 @@ export class LocalStorageProvider implements StorageProvider {
     let purged = 0;
     const entries = await fsp.readdir(this.sharesDir, { withFileTypes: true });
     for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+      if (!entry.isFile()) continue;
+
+      // Clean up abandoned temp files older than 1 hour without touching real shares
+      if (entry.name.includes('.json.tmp-')) {
+        const tmpPath = path.join(this.sharesDir, entry.name);
+        const st = await fsp.stat(tmpPath).catch(() => null);
+        if (st && nowMs - st.mtimeMs > 60 * 60 * 1000) {
+          await fsp.unlink(tmpPath).catch(() => undefined);
+        }
+        continue;
+      }
+
+      if (!entry.name.endsWith('.json')) continue;
       const shareId = entry.name.slice(0, -'.json'.length);
       if (!isSafeStorageId(shareId)) continue;
+
       const record = await this.getShare(shareId);
-      if (!record || record.expiresAtMs <= nowMs) {
+      // Never delete a share if reading/parsing failed transiently — only purge confirmed expired records
+      if (!record || !Number.isFinite(record.expiresAtMs)) continue;
+      if (record.expiresAtMs <= nowMs) {
         const deleted = await this.deleteShare(shareId);
         if (deleted) purged++;
       }
@@ -426,6 +489,22 @@ export class GcsFirestoreStorageProvider implements StorageProvider {
 
   async init(): Promise<void> {
     // Cloud resources are provisioned externally via Terraform/gcloud
+  }
+
+  async verifyAvailable(): Promise<{ ok: true } | { ok: false; reason: string }> {
+    try {
+      const [exists] = await this.storage.bucket(this.bucketName).exists();
+      if (!exists) {
+        return { ok: false, reason: `Bucket "${this.bucketName}" does not exist or is inaccessible.` };
+      }
+      await this.firestore.collection(this.collectionName).limit(1).get();
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        reason: err instanceof Error ? err.message : 'GCS/Firestore connectivity check failed.',
+      };
+    }
   }
 
   private blobObjectKey(shareId: string, name: string): string {
@@ -468,22 +547,30 @@ export class GcsFirestoreStorageProvider implements StorageProvider {
         .save(manifestJson, { contentType: 'application/json; charset=utf-8' }),
     );
 
-    await Promise.all(uploadPromises);
+    try {
+      await Promise.all(uploadPromises);
 
-    await this.firestore
-      .collection(this.collectionName)
-      .doc(share.shareId)
-      .set({
-        ...share,
-        expireAtDate: new Date(share.expiresAtMs),
-      });
+      await this.firestore
+        .collection(this.collectionName)
+        .doc(share.shareId)
+        .set({
+          ...share,
+          expireAtDate: new Date(share.expiresAtMs),
+        });
+    } catch (err) {
+      await this.storage
+        .bucket(this.bucketName)
+        .deleteFiles({ prefix: `shares/${share.shareId}/`, force: true })
+        .catch(() => undefined);
+      throw err;
+    }
   }
 
   async getShare(shareId: string): Promise<ShareRecord | null> {
     if (!isSafeStorageId(shareId)) return null;
     const snap = await this.firestore.collection(this.collectionName).doc(shareId).get();
     if (!snap.exists) return null;
-    return normalizeShareRecord(snap.data() as ShareRecord);
+    return normalizeShareRecord(snap.data() as ShareRecord & { expireAtDate?: unknown });
   }
 
   async getFileStream(
@@ -695,6 +782,10 @@ export class GcsFirestoreStorageProvider implements StorageProvider {
 
     let purged = 0;
     for (const doc of snapshot.docs) {
+      const normalized = normalizeShareRecord(doc.data() as ShareRecord & { expireAtDate?: unknown });
+      if (!Number.isFinite(normalized.expiresAtMs) || normalized.expiresAtMs > nowMs) {
+        continue;
+      }
       const deleted = await this.deleteShare(doc.id);
       if (deleted) purged++;
     }

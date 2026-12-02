@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertCircle, ArrowLeft, Check, LoaderCircle, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 
 interface DeleteShareViewProps {
   shareId: string;
@@ -45,45 +46,55 @@ export const DeleteShareView: React.FC<DeleteShareViewProps> = ({
   return (
     <div className="mx-auto max-w-[640px] py-8 sm:py-12 animate-ziplink-rise">
       <section className="rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-7 sm:p-9 shadow-[var(--shadow)]">
-        <span
-          aria-hidden="true"
-          className={`mb-5 grid h-11 w-11 place-items-center rounded-[14px] ${
-            deleted
-              ? 'bg-[var(--green-soft)] text-[var(--green)]'
-              : 'bg-[var(--danger-soft)] text-[var(--danger)]'
-          }`}
-        >
-          {deleted ? <Check className="h-5 w-5" /> : <X className="h-5 w-5" />}
-        </span>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={deleted ? 'deleted' : 'confirm'}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <span
+              aria-hidden="true"
+              className={`mb-5 grid h-11 w-11 place-items-center rounded-[14px] ${
+                deleted
+                  ? 'bg-[var(--green-soft)] text-[var(--green)]'
+                  : 'bg-[var(--danger-soft)] text-[var(--danger)]'
+              }`}
+            >
+              {deleted ? <Check className="h-5 w-5" /> : <X className="h-5 w-5" />}
+            </span>
 
-        <p
-          className={`font-mono text-[10px] font-medium tracking-[0.11em] ${
-            deleted ? 'text-[var(--green)]' : 'text-[var(--danger)]'
-          }`}
-        >
-          Share controls
-        </p>
+            <p
+              className={`font-mono text-[10px] font-medium tracking-[0.11em] ${
+                deleted ? 'text-[var(--green)]' : 'text-[var(--danger)]'
+              }`}
+            >
+              Share controls
+            </p>
 
-        <h1 className="mt-2 text-[28px] sm:text-[32px] font-semibold tracking-[-0.055em] text-[var(--ink)]">
-          {deleted ? 'Share removed.' : 'Revoke this share?'}
-        </h1>
+            <h1 className="mt-2 text-[28px] sm:text-[32px] font-semibold tracking-[-0.055em] text-[var(--ink)]">
+              {deleted ? 'Share removed.' : 'Revoke this share?'}
+            </h1>
 
-        <p className="mt-2 max-w-[520px] text-[13px] leading-[1.75] text-[var(--muted)]">
-          {deleted ? (
-            <>
-              All extracted files, saved edits, originals, and generated outputs for{' '}
-              <code className="font-mono text-xs text-[var(--ink)]">{shareId}</code> have been
-              permanently removed.
-            </>
-          ) : (
-            <>
-              This permanently deletes the archive, saved edits, originals,{' '}
-              <code className="font-mono text-xs text-[var(--ink)]">context.md</code>, and{' '}
-              <code className="font-mono text-xs text-[var(--ink)]">manifest.json</code> for share{' '}
-              <code className="font-mono text-xs text-[var(--ink)]">{shareId}</code>.
-            </>
-          )}
-        </p>
+            <p className="mt-2 max-w-[520px] text-[13px] leading-[1.75] text-[var(--muted)]">
+              {deleted ? (
+                <>
+                  All extracted files, saved edits, originals, and generated outputs for{' '}
+                  <code className="font-mono text-xs text-[var(--ink)]">{shareId}</code> have been
+                  permanently removed.
+                </>
+              ) : (
+                <>
+                  This permanently deletes the archive, saved edits, originals,{' '}
+                  <code className="font-mono text-xs text-[var(--ink)]">context.md</code>, and{' '}
+                  <code className="font-mono text-xs text-[var(--ink)]">manifest.json</code> for share{' '}
+                  <code className="font-mono text-xs text-[var(--ink)]">{shareId}</code>.
+                </>
+              )}
+            </p>
+          </motion.div>
+        </AnimatePresence>
 
         {!deleted && (
           <form onSubmit={(e) => void handleDelete(e)} className="mt-7 space-y-3">

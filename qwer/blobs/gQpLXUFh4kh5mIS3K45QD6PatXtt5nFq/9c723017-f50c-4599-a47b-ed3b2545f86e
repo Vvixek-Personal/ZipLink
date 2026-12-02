@@ -1,3 +1,0 @@
-service: ziplink
-retention:
-  defaultDays: 7

@@ -736,15 +736,132 @@ test('Shared link /s/:shareId returns SSR HTML for non-JS AI fetchers, supports 
     assert.match(missingRes.headers.get('content-type') || '', /text\/html/);
     assert.match(await missingRes.text(), /Share link unavailable/);
 
-    // 6. Expired share returns 410 HTML page
+    // 6. Expired share returns 410 HTML page AND subsequent API hydration call still returns 410
     srv.setNow(startMs + 25 * 60 * 60 * 1000);
     const expiredRes = await fetch(`${srv.baseUrl}/s/${created.shareId}`);
     assert.equal(expiredRes.status, 410);
     assert.match(expiredRes.headers.get('content-type') || '', /text\/html/);
     assert.match(await expiredRes.text(), /Share link expired/);
+
+    const followUpApiRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}`);
+    assert.equal(followUpApiRes.status, 410);
   } finally {
     await srv.close();
   }
 });
 
+test('Upload and metadata include server clock sync fields, legacy records recover expiresAtMs, and purge never deletes unreadable shares', async () => {
+  const srv = await startTestServer();
+  try {
+    const startMs = Date.UTC(2026, 11, 2, 12, 0, 0);
+    srv.setNow(startMs);
+
+    const archive = zipSync({ 'notes.txt': strToU8('clock sync test') });
+    const uploadRes = await uploadZip(srv.baseUrl, archive, 'timer.zip', '30d');
+    assert.equal(uploadRes.status, 201);
+    const created = (await uploadRes.json()) as {
+      shareId: string;
+      createdAt?: string;
+      expiresAtMs?: number;
+      serverNowMs?: number;
+      expiryOption: string;
+    };
+    assert.equal(created.expiryOption, '30d');
+    assert.equal(created.serverNowMs, startMs);
+    assert.equal(created.expiresAtMs, startMs + 30 * 24 * 60 * 60 * 1000);
+    assert.ok(created.createdAt);
+
+    // Simulate a share JSON missing numeric expiresAtMs (reconstructed from expiresAt)
+    const metaPath = path.join(srv.dataDir, 'shares', `${created.shareId}.json`);
+    const rawObj = JSON.parse(await fs.readFile(metaPath, 'utf8')) as Record<string, unknown>;
+    delete rawObj.expiresAtMs;
+    await fs.writeFile(metaPath, JSON.stringify(rawObj, null, 2), 'utf8');
+
+    // Write a transiently unreadable/corrupt dummy .json file alongside it
+    const corruptId = 'CorruptShare_123456';
+    const corruptPath = path.join(srv.dataDir, 'shares', `${corruptId}.json`);
+    await fs.writeFile(corruptPath, '{partial json', 'utf8');
+
+    // Purge at +1 day must NOT delete either the valid 30d share or the transiently unreadable JSON
+    srv.setNow(startMs + 24 * 60 * 60 * 1000);
+    const purged = await srv.purgeExpired();
+    assert.equal(purged, 0);
+
+    const stillActive = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}`);
+    assert.equal(stillActive.status, 200);
+    const metaBody = (await stillActive.json()) as {
+      expiresAtMs: number;
+      serverNowMs: number;
+    };
+    assert.equal(metaBody.expiresAtMs, startMs + 30 * 24 * 60 * 60 * 1000);
+    assert.equal(metaBody.serverNowMs, startMs + 24 * 60 * 60 * 1000);
+
+    // Corrupt file was untouched by purgeExpiredShares
+    const corruptStillThere = await fs.readFile(corruptPath, 'utf8');
+    assert.equal(corruptStillThere, '{partial json');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('loadConfig auto-selects gcs driver when gcsBucket is set unless local is explicitly forced', async () => {
+  const { loadConfig } = await import('../src/server/config.ts');
+  const prevDriver = process.env.STORAGE_DRIVER;
+  const prevBucket = process.env.GCS_BUCKET;
+  try {
+    delete process.env.STORAGE_DRIVER;
+    process.env.GCS_BUCKET = 'ziplink-prod-bucket';
+    assert.equal(loadConfig().storageDriver, 'gcs');
+
+    process.env.STORAGE_DRIVER = 'local';
+    assert.equal(loadConfig().storageDriver, 'local');
+  } finally {
+    if (prevDriver === undefined) delete process.env.STORAGE_DRIVER;
+    else process.env.STORAGE_DRIVER = prevDriver;
+    if (prevBucket === undefined) delete process.env.GCS_BUCKET;
+    else process.env.GCS_BUCKET = prevBucket;
+  }
+});
+
+test('async route errors return safe 500 JSON instead of crashing the Express server', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ziplink-err-test-'));
+  const failingStorage = {
+    driverName: 'local' as const,
+    init: async () => undefined,
+    saveShare: async () => undefined,
+    getShare: async () => {
+      throw new Error('simulated storage outage');
+    },
+    getFileStream: async () => null,
+    getFileBytes: async () => null,
+    getTextFileContent: async () => null,
+    getOriginalTextFileContent: async () => null,
+    updateTextFile: async () => undefined,
+    restoreOriginalFile: async () => null,
+    getContextMd: async () => null,
+    getManifestJson: async () => null,
+    deleteShare: async () => false,
+    purgeExpiredShares: async () => 0,
+  };
+
+  const { app } = await createZipLinkApp({
+    config: { dataDir: tmpDir },
+    storage: failingStorage,
+    disableRateLimit: true,
+  });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const res = await fetch(`${baseUrl}/api/shares/validShareId123`);
+    assert.equal(res.status, 500);
+    const body = (await res.json()) as { error: string };
+    assert.equal(body.error, 'An unexpected server error occurred.');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
 

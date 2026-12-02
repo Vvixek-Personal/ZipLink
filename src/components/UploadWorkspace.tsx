@@ -1,4 +1,4 @@
-import React, { useId, useRef, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -14,13 +14,16 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import type {
   AppLimitsInfo,
   ExpiryOption,
   SensitiveFileWarning,
   UploadSuccessPayload,
 } from '../shared/types.ts';
-import { formatBytes } from '../shared/zipSecurity.ts';
+import { formatBytes, resolveExpiryTimestamp } from '../shared/zipSecurity.ts';
+import { getExpiryLabel } from '../shared/expiryTimer.ts';
+import { formatUtcDate } from '../utils/fileTree.ts';
 import { inspectZipFileInBrowser } from '../shared/zipInspect.ts';
 import { hasPdfMagicHeader, isPdfFilename } from '../shared/pdfUtils.ts';
 
@@ -134,8 +137,8 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
     setUploadPhase('uploading');
 
     const formData = new FormData();
-    formData.append('archive', selectedFile);
     formData.append('expiry', expiry);
+    formData.append('archive', selectedFile);
 
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/shares');
@@ -186,12 +189,21 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
     (sensitiveWarnings.length === 0 || confirmedSensitiveUpload);
 
   const selectedIsPdf = selectedFile ? isPdfFilename(selectedFile.name) : false;
+  const expiryPreviewDate = useMemo(
+    () => formatUtcDate(resolveExpiryTimestamp(expiry).expiresAt),
+    [expiry],
+  );
 
   return (
     <div>
       {/* Centered minimal hero + single elevated upload workspace */}
-      <section className="mx-auto max-w-[820px] pt-4 sm:pt-8 text-center animate-ziplink-rise">
-        <div className="space-y-3">
+      <section className="mx-auto max-w-[820px] pt-4 sm:pt-8 text-center">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+          className="space-y-3"
+        >
           <p className="font-mono text-[11px] font-medium tracking-[0.12em] text-[var(--green)]">
             A lighter file handoff
           </p>
@@ -208,11 +220,14 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
           >
             Turn a ZIP archive or PDF into a clean, temporary link anyone can browse, inspect, and export.
           </p>
-        </div>
+        </motion.div>
 
-        <section
+        <motion.section
           id="upload"
           aria-label="Create an expiring file share"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.38, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
           className="mx-auto mt-9 max-w-[720px]"
         >
           <form
@@ -220,7 +235,9 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
             aria-label="Upload ZIP archive or PDF document"
             className="rounded-[23px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:p-5 text-left shadow-[var(--shadow)]"
           >
-            <div
+            <motion.div
+              animate={{ scale: isDragging ? 1.01 : 1 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
               onDragOver={(e) => {
                 e.preventDefault();
                 if (!isUploading) setIsDragging(true);
@@ -249,8 +266,16 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
                 className="sr-only"
               />
 
-              {selectedFile ? (
-                <div className="flex w-full max-w-[480px] items-center gap-4">
+              <AnimatePresence mode="wait" initial={false}>
+                {selectedFile ? (
+                  <motion.div
+                    key={`selected:${selectedFile.name}:${selectedFile.size}`}
+                    initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                    transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                    className="flex w-full max-w-[480px] items-center gap-4"
+                  >
                   <span
                     aria-hidden="true"
                     className="grid h-12 w-12 shrink-0 place-items-center rounded-[14px] border border-[var(--line)] bg-[var(--surface)] text-[var(--green)]"
@@ -309,57 +334,74 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
                       <X className="h-4 w-4" aria-hidden="true" />
                     </button>
                   )}
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={isUploading}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex min-h-[180px] w-full flex-col items-center justify-center rounded-[12px] p-2 text-center text-[var(--ink)] cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--green)]"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="mb-4 grid h-[52px] w-[52px] place-items-center rounded-[16px] border border-[color-mix(in_srgb,var(--lime)_45%,var(--line))] bg-[var(--green-soft)] text-[var(--green)] transition-transform duration-150"
+                  </motion.div>
+                ) : (
+                  <motion.button
+                    key="drop-prompt"
+                    type="button"
+                    disabled={isUploading}
+                    initial={{ opacity: 0, scale: 0.98 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.98 }}
+                    transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="group flex min-h-[180px] w-full flex-col items-center justify-center rounded-[12px] p-2 text-center text-[var(--ink)] cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--green)]"
                   >
-                    <CloudUpload className="h-6 w-6" strokeWidth={1.7} />
-                  </span>
-                  <span
-                    className="text-[17px] font-semibold tracking-[-0.03em] text-[var(--ink)]"
-                    style={{ fontFamily: 'var(--font-display)' }}
-                  >
-                    Drop your file here
-                  </span>
-                  <span className="mt-1.5 text-xs text-[var(--muted)]">
-                    or{' '}
-                    <span className="font-semibold text-[var(--green)] underline decoration-[color-mix(in_srgb,var(--green)_38%,transparent)] underline-offset-3">
-                      browse from your computer
+                    <motion.span
+                      aria-hidden="true"
+                      animate={isDragging ? { y: -4, scale: 1.06 } : { y: 0, scale: 1 }}
+                      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                      className="mb-4 grid h-[52px] w-[52px] place-items-center rounded-[16px] border border-[color-mix(in_srgb,var(--lime)_45%,var(--line))] bg-[var(--green-soft)] text-[var(--green)] transition-transform duration-150 group-hover:-translate-y-0.5"
+                    >
+                      <CloudUpload className="h-6 w-6" strokeWidth={1.7} />
+                    </motion.span>
+                    <span
+                      className="text-[17px] font-semibold tracking-[-0.03em] text-[var(--ink)]"
+                      style={{ fontFamily: 'var(--font-display)' }}
+                    >
+                      {isDragging ? 'Release to inspect file' : 'Drop your file here'}
                     </span>
-                  </span>
-                  <span className="mt-3.5 font-mono text-[11px] tabular-nums text-[var(--muted)]">
-                    ZIP or PDF · up to {formatBytes(maxCompressedBytes)} · {maxEntryCount} entries max
-                  </span>
-                </button>
-              )}
+                    <span className="mt-1.5 text-xs text-[var(--muted)]">
+                      or{' '}
+                      <span className="font-semibold text-[var(--green)] underline decoration-[color-mix(in_srgb,var(--green)_38%,transparent)] underline-offset-3">
+                        browse from your computer
+                      </span>
+                    </span>
+                    <span className="mt-3.5 font-mono text-[11px] tabular-nums text-[var(--muted)]">
+                      ZIP or PDF · up to {formatBytes(maxCompressedBytes)} · {maxEntryCount} entries max
+                    </span>
+                  </motion.button>
+                )}
+              </AnimatePresence>
 
-              {isUploading && (
-                <div aria-live="polite" className="mt-4 w-full max-w-[480px] space-y-2">
-                  <div className="flex items-center justify-between font-mono text-[11px] tabular-nums text-[var(--muted)]">
-                    <span>
-                      {uploadPhase === 'processing'
-                        ? 'Validating and extracting on server...'
-                        : 'Uploading archive...'}
-                    </span>
-                    <span>{uploadPhase === 'processing' ? 'Almost there' : `${uploadPercent}%`}</span>
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--line)]">
-                    <div
-                      className="h-full rounded-full bg-[var(--lime)] transition-[width] duration-150"
-                      style={{ width: `${Math.max(uploadPercent, 4)}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
+              <AnimatePresence>
+                {isUploading && (
+                  <motion.div
+                    aria-live="polite"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.2 }}
+                    className="mt-4 w-full max-w-[480px] space-y-2"
+                  >
+                    <div className="flex items-center justify-between font-mono text-[11px] tabular-nums text-[var(--muted)]">
+                      <span>
+                        {uploadPhase === 'processing'
+                          ? 'Validating and extracting on server...'
+                          : 'Uploading archive...'}
+                      </span>
+                      <span>{uploadPhase === 'processing' ? 'Almost there' : `${uploadPercent}%`}</span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--line)]">
+                      <div
+                        className="ziplink-bar-sheen h-full w-full origin-left rounded-full bg-[var(--lime)] transition-transform duration-150 ease-out"
+                        style={{ transform: `scaleX(${Math.max(uploadPercent, 4) / 100})` }}
+                      />
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
 
             {invalidEntries.length > 0 && (
               <div
@@ -466,7 +508,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
               <button
                 type="submit"
                 disabled={!canPublish}
-                className="inline-flex min-h-[49px] w-full items-center justify-center gap-2 rounded-[12px] bg-[var(--green)] px-4 text-[13px] font-semibold text-[var(--page)] transition-all duration-150 hover:-translate-y-px hover:bg-[var(--green-hover)] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--green)]"
+                className="inline-flex min-h-[49px] w-full items-center justify-center gap-2 rounded-[12px] bg-[var(--green)] px-4 text-[13px] font-semibold text-[var(--page)] transition-all duration-150 hover:-translate-y-px hover:bg-[var(--green-hover)] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--green)]"
               >
                 {isUploading ? (
                   <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -484,7 +526,23 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
               </button>
             </div>
 
-            <p className="mt-4 flex items-center justify-center gap-2 text-center text-[11px] leading-relaxed text-[var(--muted)]">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--soft)] px-3.5 py-2 font-mono text-[11px] tabular-nums text-[var(--muted)]">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={expiry}
+                  initial={{ opacity: 0, y: 3 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -3 }}
+                  transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                  className="text-[var(--ink)] font-medium"
+                >
+                  Active for {getExpiryLabel(expiry)}
+                </motion.span>
+              </AnimatePresence>
+              <span>Auto-deletes {expiryPreviewDate}</span>
+            </div>
+
+            <p className="mt-3.5 flex items-center justify-center gap-2 text-center text-[11px] leading-relaxed text-[var(--muted)]">
               <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[var(--lime)]" aria-hidden="true" />
               <span>
                 Unlisted by default. No account needed. Read-only for visitors; owner editing uses a
@@ -492,7 +550,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
               </span>
             </p>
           </form>
-        </section>
+        </motion.section>
 
         <p className="mx-auto mt-5 max-w-[540px] text-xs leading-relaxed text-[var(--muted)]">
           Files validate on the server and expire automatically. Note: ZipLink checks archive structure
@@ -521,7 +579,13 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
         </div>
 
         <div className="grid gap-8 md:grid-cols-3">
-          <article className="border-t border-[var(--line-strong)] pt-5">
+          <motion.article
+            initial={{ opacity: 0, y: 12 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.25 }}
+            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+            className="border-t border-[var(--line-strong)] pt-5"
+          >
             <span className="font-mono text-[11px] tracking-[0.08em] text-[var(--muted)]">
               01 · Upload
             </span>
@@ -531,9 +595,15 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
             <p className="mt-2 max-w-[300px] text-[13px] leading-[1.7] text-[var(--muted)]">
               Archives extract inside an isolated directory with path-traversal and ZIP-bomb checks.
             </p>
-          </article>
+          </motion.article>
 
-          <article className="border-t border-[var(--line-strong)] pt-5">
+          <motion.article
+            initial={{ opacity: 0, y: 12 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.25 }}
+            transition={{ duration: 0.3, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
+            className="border-t border-[var(--line-strong)] pt-5"
+          >
             <span className="font-mono text-[11px] tracking-[0.08em] text-[var(--muted)]">
               02 · Explore
             </span>
@@ -544,9 +614,15 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
               Syntax-highlighted code viewing, owner diffs, browser-side PDF reading, image export,
               and local OCR.
             </p>
-          </article>
+          </motion.article>
 
-          <article className="border-t border-[var(--line-strong)] pt-5">
+          <motion.article
+            initial={{ opacity: 0, y: 12 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.25 }}
+            transition={{ duration: 0.3, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
+            className="border-t border-[var(--line-strong)] pt-5"
+          >
             <span className="font-mono text-[11px] tracking-[0.08em] text-[var(--muted)]">
               03 · Share
             </span>
@@ -558,7 +634,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({ limits, onUplo
               <code className="font-mono text-xs">.md</code> endpoints cleanly, then deletes all files
               on expiry.
             </p>
-          </article>
+          </motion.article>
         </div>
       </section>
 

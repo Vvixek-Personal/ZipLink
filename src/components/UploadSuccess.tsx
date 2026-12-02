@@ -3,17 +3,18 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
-  Clock3,
   Copy,
   Download,
   ExternalLink,
   Pencil,
   Trash2,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import type { UploadSuccessPayload } from '../shared/types.ts';
 import { formatBytes } from '../shared/zipSecurity.ts';
 import { isPdfFilename } from '../shared/pdfUtils.ts';
-import { buildSuggestedPrompt, formatUtcDate } from '../utils/fileTree.ts';
+import { buildSuggestedPrompt } from '../utils/fileTree.ts';
+import { ExpiryTimer } from './ExpiryTimer.tsx';
 
 interface UploadSuccessProps {
   result: UploadSuccessPayload;
@@ -142,7 +143,7 @@ export const UploadSuccess: React.FC<UploadSuccessProps> = ({
   }
 
   return (
-    <div className="mx-auto max-w-[740px] py-4 animate-ziplink-rise">
+    <div className="mx-auto max-w-[740px] py-4">
       <section
         aria-live="polite"
         className="rounded-[23px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:p-7 shadow-[var(--shadow)]"
@@ -150,12 +151,15 @@ export const UploadSuccess: React.FC<UploadSuccessProps> = ({
         {/* Intro + primary open actions */}
         <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-start gap-4 min-w-0">
-            <span
+            <motion.span
               aria-hidden="true"
+              initial={{ scale: 0.7, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 24 }}
               className="grid h-11 w-11 shrink-0 place-items-center rounded-[14px] bg-[var(--green-soft)] text-[var(--green)]"
             >
               <Check className="h-5 w-5" strokeWidth={2.3} />
-            </span>
+            </motion.span>
             <div className="min-w-0">
               <p className="font-mono text-[10px] font-medium tracking-[0.11em] text-[var(--green)]">
                 Your share is ready
@@ -316,12 +320,21 @@ export const UploadSuccess: React.FC<UploadSuccessProps> = ({
           </div>
         </div>
 
-        {/* Expiry & context quick strip */}
+        {/* Live active countdown timer */}
+        <div className="mt-5">
+          <ExpiryTimer
+            variant="card"
+            expiresAt={result.expiresAt}
+            expiresAtMs={result.expiresAtMs}
+            createdAt={result.createdAt}
+            expiryOption={result.expiryOption}
+            serverNowMs={result.serverNowMs}
+          />
+        </div>
+
+        {/* Context & manifest quick actions */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[var(--muted)]">
-          <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
-            <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Expires {formatUtcDate(result.expiresAt)}</span>
-          </span>
+          <span>All links are live and ready to share</span>
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"

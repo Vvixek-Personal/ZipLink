@@ -1,6 +1,7 @@
 import type { PublicShareMetadata } from '../shared/types.ts';
 import { formatBytes } from '../shared/zipSecurity.ts';
 import { isPdfFilename } from '../shared/pdfUtils.ts';
+import { computeExpiryCountdown, resolveShareTimestamps } from '../shared/expiryTimer.ts';
 
 export const DEFAULT_MAX_INLINE_SSR_CONTEXT_CHARS = 200_000;
 
@@ -67,10 +68,16 @@ export function buildShareMarkdownDocument(params: {
   const llmsUrl = `${shareUrl}/llms.txt`;
   const zipUrl = `${shareUrl}/download.zip`;
 
+  const timestamps = resolveShareTimestamps(share);
+  const countdown = computeExpiryCountdown({
+    expiresAtMs: timestamps.expiresAtMs,
+    totalDurationMs: timestamps.totalDurationMs,
+  });
+
   const lines: string[] = [
     `# ${share.archiveName}`,
     ``,
-    `> Read-only ZipLink share · ${share.totalFiles} ${share.totalFiles === 1 ? 'file' : 'files'} · ${formatBytes(share.totalExtractedBytes)} · Expires ${share.expiresAt}`,
+    `> Read-only ZipLink share · ${share.totalFiles} ${share.totalFiles === 1 ? 'file' : 'files'} · ${formatBytes(share.totalExtractedBytes)} · Active (${countdown.formattedSummary}) · Expires ${share.expiresAt}`,
     ``,
     `## Endpoints`,
     `- Share page: ${shareUrl}`,
@@ -165,11 +172,17 @@ export function renderShareSsrBody(params: {
         <p>This share does not contain inline text entries in <code>context.md</code> (for example, a PDF or binary archive). Use the file download links above.</p>
       </section>`;
 
+  const timestamps = resolveShareTimestamps(share);
+  const countdown = computeExpiryCountdown({
+    expiresAtMs: timestamps.expiresAtMs,
+    totalDurationMs: timestamps.totalDurationMs,
+  });
+
   return `<main class="mx-auto max-w-5xl px-4 py-8 space-y-6" data-ziplink-ssr="share">
     <header class="space-y-2 border-b pb-4" style="border-color:#dce4dc;">
       <p><a href="/">ZipLink</a> · Read-only shared archive</p>
       <h1>${safeArchiveName}</h1>
-      <p>${share.totalFiles} ${share.totalFiles === 1 ? 'file' : 'files'} · ${escapeHtml(formatBytes(share.totalExtractedBytes))} · Created ${safeCreated} · Expires ${safeExpires}</p>
+      <p>${share.totalFiles} ${share.totalFiles === 1 ? 'file' : 'files'} · ${escapeHtml(formatBytes(share.totalExtractedBytes))} · Active (${escapeHtml(countdown.formattedSummary)}) · Created ${safeCreated} · Expires ${safeExpires}</p>
       ${warningHtml}
       <nav aria-label="Machine-readable and download links" class="flex flex-wrap gap-4">
         <a href="${escapeHtml(`${cleanBase}${sharePath}/context.md`)}">context.md</a>

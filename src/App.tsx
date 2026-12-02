@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import type { AppLimitsInfo, ThemePreference, UploadSuccessPayload } from './shared/types.ts';
 import {
   applyThemeToDocument,
@@ -145,59 +146,104 @@ export default function App() {
   const isShareView = route.view === 'share';
   const containerWidthClass = isShareView ? 'max-w-[1460px]' : 'max-w-[1220px]';
 
+  const activeViewKey =
+    route.view === 'upload'
+      ? uploadSuccess
+        ? `upload-success:${uploadSuccess.shareId}`
+        : 'upload-workspace'
+      : route.view === 'share'
+        ? `share:${route.shareId}`
+        : `delete:${route.shareId}`;
+
   return (
-    <div className="min-h-screen flex flex-col text-[var(--ink)]">
-      <TopBar
-        activeRoute={activeTopBarRoute}
-        onNavigateHome={handleNavigateHome}
-        themePreference={themePreference}
-        onThemeChange={setThemePreference}
-        wideContainer={isShareView}
-      />
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen flex flex-col text-[var(--ink)]">
+        <TopBar
+          activeRoute={activeTopBarRoute}
+          onNavigateHome={handleNavigateHome}
+          themePreference={themePreference}
+          onThemeChange={setThemePreference}
+          wideContainer={isShareView}
+        />
 
-      <main className={`flex-1 mx-auto w-full ${containerWidthClass} px-4 py-8 sm:px-7 sm:py-12`}>
-        {route.view === 'upload' && !uploadSuccess && (
-          <UploadWorkspace
-            limits={limits}
-            onUploadSuccess={(payload) => {
-              setUploadSuccess(payload);
-              window.scrollTo({ top: 0, behavior: 'auto' });
-            }}
-          />
-        )}
+        <main className={`flex-1 mx-auto w-full ${containerWidthClass} px-4 py-8 sm:px-7 sm:py-12`}>
+          <AnimatePresence mode="wait" initial={false}>
+            {route.view === 'upload' && !uploadSuccess && (
+              <motion.div
+                key={activeViewKey}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <UploadWorkspace
+                  limits={limits}
+                  onUploadSuccess={(payload) => {
+                    setUploadSuccess(payload);
+                    window.scrollTo({ top: 0, behavior: 'auto' });
+                  }}
+                />
+              </motion.div>
+            )}
 
-        {route.view === 'upload' && uploadSuccess && (
-          <UploadSuccess
-            result={uploadSuccess}
-            onOpenShare={(shareId, editToken) => {
-              const target = editToken
-                ? `/s/${encodeURIComponent(shareId)}#edit=${encodeURIComponent(editToken)}`
-                : `/s/${encodeURIComponent(shareId)}`;
-              navigateTo(target);
-            }}
-            onResetToUpload={performNavigateHome}
-          />
-        )}
+            {route.view === 'upload' && uploadSuccess && (
+              <motion.div
+                key={activeViewKey}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <UploadSuccess
+                  result={uploadSuccess}
+                  onOpenShare={(shareId, editToken) => {
+                    const target = editToken
+                      ? `/s/${encodeURIComponent(shareId)}#edit=${encodeURIComponent(editToken)}`
+                      : `/s/${encodeURIComponent(shareId)}`;
+                    navigateTo(target);
+                  }}
+                  onResetToUpload={performNavigateHome}
+                />
+              </motion.div>
+            )}
 
-        {route.view === 'share' && (
-          <ShareView
-            shareId={route.shareId}
-            initialEditToken={route.editToken}
-            effectiveTheme={effectiveTheme}
-            maxTextPreviewBytes={limits?.maxTextPreviewBytes}
-            onNavigateHome={performNavigateHome}
-            onDirtyChange={setShareDirty}
-          />
-        )}
+            {route.view === 'share' && (
+              <motion.div
+                key={activeViewKey}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <ShareView
+                  shareId={route.shareId}
+                  initialEditToken={route.editToken}
+                  effectiveTheme={effectiveTheme}
+                  maxTextPreviewBytes={limits?.maxTextPreviewBytes}
+                  storageDriver={limits?.storageDriver}
+                  onNavigateHome={performNavigateHome}
+                  onDirtyChange={setShareDirty}
+                />
+              </motion.div>
+            )}
 
-        {route.view === 'delete' && (
-          <DeleteShareView
-            shareId={route.shareId}
-            initialToken={route.token}
-            onNavigateHome={performNavigateHome}
-          />
-        )}
-      </main>
+            {route.view === 'delete' && (
+              <motion.div
+                key={activeViewKey}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <DeleteShareView
+                  shareId={route.shareId}
+                  initialToken={route.token}
+                  onNavigateHome={performNavigateHome}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </main>
 
       <footer className="mt-auto border-t border-[var(--line)]">
         <div
@@ -264,6 +310,7 @@ export default function App() {
           </div>
         </div>
       </ModalDialog>
-    </div>
+      </div>
+    </MotionConfig>
   );
 }

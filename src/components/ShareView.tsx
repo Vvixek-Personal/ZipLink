@@ -19,6 +19,7 @@ import {
   Undo2,
   WrapText,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import type {
   FileConflictPayload,
   FileOriginalPayload,
@@ -32,7 +33,6 @@ import { isPdfFilename } from '../shared/pdfUtils.ts';
 import { detectLanguageFromPath } from '../shared/language.ts';
 import {
   clampSidebarWidth,
-  formatUtcDate,
   SIDEBAR_WIDTH_DEFAULT,
   SIDEBAR_WIDTH_MAX,
   SIDEBAR_WIDTH_MIN,
@@ -43,12 +43,14 @@ import { CodeEditor, type CodeEditorHandle } from './CodeEditor.tsx';
 import { DiffViewer } from './DiffViewer.tsx';
 import { ModalDialog } from './ConfirmModal.tsx';
 import { PdfReader } from './PdfReader.tsx';
+import { ExpiryTimer } from './ExpiryTimer.tsx';
 
 interface ShareViewProps {
   shareId: string;
   initialEditToken?: string;
   effectiveTheme: 'light' | 'dark';
   maxTextPreviewBytes?: number;
+  storageDriver?: 'local' | 'gcs';
   onNavigateHome: () => void;
   onDirtyChange?: (isDirty: boolean) => void;
 }
@@ -106,12 +108,20 @@ export const ShareView: React.FC<ShareViewProps> = ({
   initialEditToken = '',
   effectiveTheme,
   maxTextPreviewBytes = 512 * 1024,
+  storageDriver,
   onNavigateHome,
   onDirtyChange,
 }) => {
   const [share, setShare] = useState<PublicShareMetadata | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<{ status: number; message: string } | null>(null);
+
+  const handleShareExpired = useCallback(() => {
+    setLoadError({
+      status: 410,
+      message: 'This share link has expired and its files were deleted.',
+    });
+  }, []);
 
   // Edit authorization state (held in memory / URL hash, never localStorage)
   const [editToken, setEditToken] = useState<string>(initialEditToken);
@@ -756,6 +766,13 @@ export const ShareView: React.FC<ShareViewProps> = ({
   }
 
   if (loadError || !share) {
+    const fallbackMessage =
+      loadError?.status === 410
+        ? 'This share link has expired and its files were deleted.'
+        : loadError?.status === 404 && storageDriver === 'local'
+          ? 'This share link does not exist, was deleted, or its temporary local server storage was reset after a container restart.'
+          : loadError?.message || 'This share link could not be found.';
+
     return (
       <div className="mx-auto max-w-[540px] py-12 animate-ziplink-rise">
         <section className="rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-8 sm:p-10 text-center space-y-4 shadow-[var(--shadow)]">
@@ -771,8 +788,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
           <h1 className="text-[26px] font-semibold tracking-[-0.05em] text-[var(--ink)]">
             {loadError?.status === 410 ? 'This link has expired.' : 'This link is no longer available.'}
           </h1>
-          <p className="mx-auto max-w-[400px] text-[13px] leading-relaxed text-[var(--muted)]">
-            {loadError?.message || 'This share link could not be found.'}
+          <p className="mx-auto max-w-[420px] text-[13px] leading-relaxed text-[var(--muted)]">
+            {loadError?.status === 404 && storageDriver === 'local'
+              ? fallbackMessage
+              : loadError?.message || fallbackMessage}
           </p>
           <div className="pt-2">
             <button
@@ -834,9 +853,9 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   </span>
                 </>
               )}
-              <span aria-hidden="true">·</span>
-              <span>Expires {formatUtcDate(share.expiresAt)}</span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="hidden sm:inline">
+                ·
+              </span>
               <span className="inline-flex items-center gap-1 font-sans font-semibold text-[var(--ink)]">
                 {canEdit ? (
                   <>
@@ -902,27 +921,51 @@ export const ShareView: React.FC<ShareViewProps> = ({
           </div>
         </div>
 
-        {editAuthError && !canEdit && (
-          <div
-            role="alert"
-            className="rounded-[11px] border border-[color-mix(in_srgb,var(--amber)_35%,var(--line))] bg-[var(--amber-soft)] px-4 py-2.5 text-xs text-[var(--ink)]"
-          >
-            {editAuthError} Opened in read-only mode.
-          </div>
-        )}
+        <ExpiryTimer
+          variant="compact"
+          expiresAt={share.expiresAt}
+          expiresAtMs={share.expiresAtMs}
+          createdAt={share.createdAt}
+          expiryOption={share.expiryOption}
+          serverNowMs={share.serverNowMs}
+          onExpired={handleShareExpired}
+        />
 
-        {share.sensitiveWarnings.length > 0 && (
-          <div className="flex items-start gap-2.5 rounded-[11px] border border-[color-mix(in_srgb,var(--amber)_35%,var(--line))] bg-[var(--amber-soft)] px-4 py-2.5 text-xs text-[var(--ink)]">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--amber)]" aria-hidden="true" />
-            <div>
-              <span className="font-semibold">
-                Sensitive filename notice ({share.sensitiveWarnings.length}):
-              </span>{' '}
-              This archive contains filenames that often hold secrets (such as{' '}
-              <code className="font-mono">{share.sensitiveWarnings[0].relativePath}</code>).
-            </div>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {editAuthError && !canEdit && (
+            <motion.div
+              key="edit-auth-error"
+              role="alert"
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.16 }}
+              className="rounded-[11px] border border-[color-mix(in_srgb,var(--amber)_35%,var(--line))] bg-[var(--amber-soft)] px-4 py-2.5 text-xs text-[var(--ink)]"
+            >
+              {editAuthError} Opened in read-only mode.
+            </motion.div>
+          )}
+
+          {share.sensitiveWarnings.length > 0 && (
+            <motion.div
+              key="sensitive-warning"
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18 }}
+              className="flex items-start gap-2.5 rounded-[11px] border border-[color-mix(in_srgb,var(--amber)_35%,var(--line))] bg-[var(--amber-soft)] px-4 py-2.5 text-xs text-[var(--ink)]"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--amber)]" aria-hidden="true" />
+              <div>
+                <span className="font-semibold">
+                  Sensitive filename notice ({share.sensitiveWarnings.length}):
+                </span>{' '}
+                This archive contains filenames that often hold secrets (such as{' '}
+                <code className="font-mono">{share.sensitiveWarnings[0].relativePath}</code>).
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Unified split browser frame */}
@@ -932,51 +975,60 @@ export const ShareView: React.FC<ShareViewProps> = ({
         data-sidebar-width={sidebarWidth}
         className="flex min-h-[580px] flex-col overflow-hidden rounded-[20px] border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow)] lg:flex-row lg:items-stretch"
       >
-        {!sidebarCollapsed && (
-          <>
-            <div
-              data-testid="share-sidebar-container"
-              style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
-              className="w-full border-b border-[var(--line)] lg:w-[var(--sidebar-w)] lg:shrink-0 lg:border-b-0"
+        <AnimatePresence initial={false}>
+          {!sidebarCollapsed && (
+            <motion.div
+              key="share-sidebar-wrapper"
+              initial={{ opacity: 0, x: -10 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -10 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              className="flex flex-col lg:flex-row lg:items-stretch lg:shrink-0"
             >
-              <FileTree
-                files={share.files}
-                selectedView={selectedView}
-                dirtyFileId={isDirty && activeFile ? activeFile.id : null}
-                sidebarWidth={sidebarWidth}
-                onWidenToggle={handleWidenToggle}
-                onCollapseSidebar={() => setSidebarCollapsed(true)}
-                onSelectContext={() => guardedAction({ type: 'selectContext' })}
-                onSelectManifest={() => guardedAction({ type: 'selectManifest' })}
-                onSelectFile={(f) => guardedAction({ type: 'selectFile', file: f })}
-                onDownloadFile={(f) => guardedAction({ type: 'downloadFile', file: f })}
-              />
-            </div>
+              <div
+                data-testid="share-sidebar-container"
+                style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
+                className="w-full border-b border-[var(--line)] lg:w-[var(--sidebar-w)] lg:shrink-0 lg:border-b-0"
+              >
+                <FileTree
+                  files={share.files}
+                  selectedView={selectedView}
+                  dirtyFileId={isDirty && activeFile ? activeFile.id : null}
+                  sidebarWidth={sidebarWidth}
+                  onWidenToggle={handleWidenToggle}
+                  onCollapseSidebar={() => setSidebarCollapsed(true)}
+                  onSelectContext={() => guardedAction({ type: 'selectContext' })}
+                  onSelectManifest={() => guardedAction({ type: 'selectManifest' })}
+                  onSelectFile={(f) => guardedAction({ type: 'selectFile', file: f })}
+                  onDownloadFile={(f) => guardedAction({ type: 'downloadFile', file: f })}
+                />
+              </div>
 
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="Resize files sidebar"
-              aria-valuemin={SIDEBAR_WIDTH_MIN}
-              aria-valuemax={SIDEBAR_WIDTH_MAX}
-              aria-valuenow={sidebarWidth}
-              tabIndex={0}
-              title="Drag or use Left/Right arrow keys to resize files panel"
-              onPointerDown={handleSplitterPointerDown}
-              onKeyDown={handleSplitterKeyDown}
-              onDoubleClick={handleWidenToggle}
-              className="hidden lg:flex w-2.5 -mx-1 z-10 shrink-0 self-stretch cursor-col-resize items-center justify-center group focus-visible:outline-none"
-            >
-              <span
-                className={`h-full min-h-[280px] transition-colors ${
-                  isResizingSidebar
-                    ? 'w-[2px] bg-[var(--green)]'
-                    : 'w-px bg-[var(--line)] group-hover:w-[2px] group-hover:bg-[var(--green)] group-focus-visible:w-[2px] group-focus-visible:bg-[var(--green)]'
-                }`}
-              />
-            </div>
-          </>
-        )}
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize files sidebar"
+                aria-valuemin={SIDEBAR_WIDTH_MIN}
+                aria-valuemax={SIDEBAR_WIDTH_MAX}
+                aria-valuenow={sidebarWidth}
+                tabIndex={0}
+                title="Drag or use Left/Right arrow keys to resize files panel"
+                onPointerDown={handleSplitterPointerDown}
+                onKeyDown={handleSplitterKeyDown}
+                onDoubleClick={handleWidenToggle}
+                className="hidden lg:flex w-2.5 -mx-1 z-10 shrink-0 self-stretch cursor-col-resize items-center justify-center group focus-visible:outline-none"
+              >
+                <span
+                  className={`h-full min-h-[280px] transition-colors ${
+                    isResizingSidebar
+                      ? 'w-[2px] bg-[var(--green)]'
+                      : 'w-px bg-[var(--line)] group-hover:w-[2px] group-hover:bg-[var(--green)] group-focus-visible:w-[2px] group-focus-visible:bg-[var(--green)]'
+                  }`}
+                />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <section
           ref={previewSectionRef}
@@ -984,7 +1036,13 @@ export const ShareView: React.FC<ShareViewProps> = ({
           className="min-w-0 flex-1 flex flex-col bg-[var(--surface)]"
         >
           {selectedView.kind === 'context' && (
-            <div className="flex flex-1 flex-col">
+            <motion.div
+              key="pane-context"
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              className="flex flex-1 flex-col"
+            >
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] px-5 py-3.5">
                 <div className="flex min-w-0 items-center gap-3">
                   {sidebarCollapsed && (
@@ -1065,11 +1123,17 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   ariaLabel="Generated context.md preview"
                 />
               )}
-            </div>
+            </motion.div>
           )}
 
           {selectedView.kind === 'manifest' && (
-            <div className="flex flex-1 flex-col">
+            <motion.div
+              key="pane-manifest"
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              className="flex flex-1 flex-col"
+            >
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] px-5 py-3.5">
                 <div className="flex min-w-0 items-center gap-3">
                   {sidebarCollapsed && (
@@ -1148,11 +1212,17 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   ariaLabel="Generated manifest.json preview"
                 />
               )}
-            </div>
+            </motion.div>
           )}
 
           {selectedView.kind === 'file' && activeFile && (
-            <div className="flex flex-1 flex-col">
+            <motion.div
+              key={`pane-file:${activeFile.id}`}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              className="flex flex-1 flex-col"
+            >
               {/* File header & metadata */}
               <div className="flex flex-col gap-3 border-b border-[var(--line)] px-5 py-3.5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1540,82 +1610,90 @@ export const ShareView: React.FC<ShareViewProps> = ({
                 </div>
               ) : (
                 <>
-                  {paneMode === 'diff' && (
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] bg-[var(--soft)] px-4 py-2 text-xs">
-                        <span className="font-semibold text-[var(--muted)]">
-                          Compare:
-                        </span>
-                        {isDirty && (
-                          <button
-                            type="button"
-                            aria-pressed={diffTarget === 'draft-vs-saved'}
-                            onClick={() => void handleSwitchDiffTarget('draft-vs-saved')}
-                            className={`rounded-[8px] px-2.5 py-1 font-medium transition-colors ${
-                              diffTarget === 'draft-vs-saved'
-                                ? 'bg-[var(--green)] text-[var(--page)]'
-                                : 'border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
-                            }`}
-                          >
-                            Unsaved draft vs. Last saved
-                          </button>
-                        )}
-                        {activeFile.isEdited && (
-                          <button
-                            type="button"
-                            aria-pressed={diffTarget === 'saved-vs-original'}
-                            onClick={() => void handleSwitchDiffTarget('saved-vs-original')}
-                            className={`rounded-[8px] px-2.5 py-1 font-medium transition-colors ${
-                              diffTarget === 'saved-vs-original'
-                                ? 'bg-[var(--green)] text-[var(--page)]'
-                                : 'border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
-                            }`}
-                          >
-                            Last saved vs. Original upload
-                          </button>
-                        )}
-                        {conflictState && conflictState.currentContent !== null && (
-                          <button
-                            type="button"
-                            aria-pressed={diffTarget === 'draft-vs-conflict'}
-                            onClick={() => void handleSwitchDiffTarget('draft-vs-conflict')}
-                            className={`rounded-[8px] px-2.5 py-1 font-medium transition-colors ${
-                              diffTarget === 'draft-vs-conflict'
-                                ? 'bg-[var(--danger)] text-white'
-                                : 'border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
-                            }`}
-                          >
-                            Server v{conflictState.currentVersion} vs. My draft
-                          </button>
-                        )}
-                      </div>
+                  <AnimatePresence initial={false}>
+                    {paneMode === 'diff' && (
+                      <motion.div
+                        key="diff-viewer-pane"
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                      >
+                        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] bg-[var(--soft)] px-4 py-2 text-xs">
+                          <span className="font-semibold text-[var(--muted)]">
+                            Compare:
+                          </span>
+                          {isDirty && (
+                            <button
+                              type="button"
+                              aria-pressed={diffTarget === 'draft-vs-saved'}
+                              onClick={() => void handleSwitchDiffTarget('draft-vs-saved')}
+                              className={`rounded-[8px] px-2.5 py-1 font-medium transition-colors ${
+                                diffTarget === 'draft-vs-saved'
+                                  ? 'bg-[var(--green)] text-[var(--page)]'
+                                  : 'border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
+                              }`}
+                            >
+                              Unsaved draft vs. Last saved
+                            </button>
+                          )}
+                          {activeFile.isEdited && (
+                            <button
+                              type="button"
+                              aria-pressed={diffTarget === 'saved-vs-original'}
+                              onClick={() => void handleSwitchDiffTarget('saved-vs-original')}
+                              className={`rounded-[8px] px-2.5 py-1 font-medium transition-colors ${
+                                diffTarget === 'saved-vs-original'
+                                  ? 'bg-[var(--green)] text-[var(--page)]'
+                                  : 'border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
+                              }`}
+                            >
+                              Last saved vs. Original upload
+                            </button>
+                          )}
+                          {conflictState && conflictState.currentContent !== null && (
+                            <button
+                              type="button"
+                              aria-pressed={diffTarget === 'draft-vs-conflict'}
+                              onClick={() => void handleSwitchDiffTarget('draft-vs-conflict')}
+                              className={`rounded-[8px] px-2.5 py-1 font-medium transition-colors ${
+                                diffTarget === 'draft-vs-conflict'
+                                  ? 'bg-[var(--danger)] text-white'
+                                  : 'border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
+                              }`}
+                            >
+                              Server v{conflictState.currentVersion} vs. My draft
+                            </button>
+                          )}
+                        </div>
 
-                      {diffTarget === 'draft-vs-saved' && (
-                        <DiffViewer
-                          leftLabel="Last saved"
-                          rightLabel="Unsaved draft"
-                          leftText={fileState.savedContent ?? ''}
-                          rightText={fileState.draftContent ?? ''}
-                        />
-                      )}
-                      {diffTarget === 'saved-vs-original' && (
-                        <DiffViewer
-                          leftLabel="Original upload"
-                          rightLabel="Last saved"
-                          leftText={fileState.originalContent ?? fileState.savedContent ?? ''}
-                          rightText={fileState.savedContent ?? ''}
-                        />
-                      )}
-                      {diffTarget === 'draft-vs-conflict' && conflictState && (
-                        <DiffViewer
-                          leftLabel={`Server v${conflictState.currentVersion}`}
-                          rightLabel="My unsaved draft"
-                          leftText={conflictState.currentContent ?? ''}
-                          rightText={fileState.draftContent ?? ''}
-                        />
-                      )}
-                    </div>
-                  )}
+                        {diffTarget === 'draft-vs-saved' && (
+                          <DiffViewer
+                            leftLabel="Last saved"
+                            rightLabel="Unsaved draft"
+                            leftText={fileState.savedContent ?? ''}
+                            rightText={fileState.draftContent ?? ''}
+                          />
+                        )}
+                        {diffTarget === 'saved-vs-original' && (
+                          <DiffViewer
+                            leftLabel="Original upload"
+                            rightLabel="Last saved"
+                            leftText={fileState.originalContent ?? fileState.savedContent ?? ''}
+                            rightText={fileState.savedContent ?? ''}
+                          />
+                        )}
+                        {diffTarget === 'draft-vs-conflict' && conflictState && (
+                          <DiffViewer
+                            leftLabel={`Server v${conflictState.currentVersion}`}
+                            rightLabel="My unsaved draft"
+                            leftText={conflictState.currentContent ?? ''}
+                            rightText={fileState.draftContent ?? ''}
+                          />
+                        )}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                   <div className={paneMode === 'diff' ? 'hidden' : 'block'}>
                     <CodeEditor
                       ref={editorRef}
@@ -1640,7 +1718,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   </div>
                 </>
               )}
-            </div>
+            </motion.div>
           )}
         </section>
       </div>

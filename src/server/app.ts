@@ -8,7 +8,13 @@ import rateLimit from 'express-rate-limit';
 import multer from 'multer';
 import { zipSync } from 'fflate';
 import { loadConfig, type ZipLinkConfig } from './config.ts';
-import { createStorageProvider, isSafeStorageId, type StorageProvider } from './storage.ts';
+import {
+  createStorageProvider,
+  GcsFirestoreStorageProvider,
+  isSafeStorageId,
+  LocalStorageProvider,
+  type StorageProvider,
+} from './storage.ts';
 import { safelyExtractZipToTempDir, ZipExtractionError } from './zipExtractor.ts';
 import {
   buildContextMarkdown,
@@ -54,13 +60,13 @@ function timingSafeHexEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function stripPrivateShareFields(record: ShareRecord): PublicShareMetadata {
+function stripPrivateShareFields(record: ShareRecord, serverNowMs?: number): PublicShareMetadata {
   const {
     deleteTokenHash: _omittedDelete,
     editTokenHash: _omittedEdit,
     ...publicMeta
   } = record;
-  return publicMeta;
+  return serverNowMs !== undefined ? { ...publicMeta, serverNowMs } : publicMeta;
 }
 
 function extractEditToken(req: Request): string {
@@ -113,19 +119,51 @@ function setPublicReadCors(res: Response) {
   res.setHeader('Vary', 'Accept');
 }
 
+function asyncHandler(
+  fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>,
+) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+}
+
 export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<{
   app: Express;
   config: ZipLinkConfig;
   storage: StorageProvider;
 }> {
   const config = loadConfig(options.config);
-  const storage = options.storage ?? createStorageProvider(config);
+  let storage = options.storage ?? createStorageProvider(config);
+  if (
+    !options.storage &&
+    storage instanceof GcsFirestoreStorageProvider &&
+    process.env.STORAGE_DRIVER?.trim().toLowerCase() !== 'gcs'
+  ) {
+    const check = await storage.verifyAvailable();
+    if (!check.ok) {
+      console.warn(
+        `[ZipLink] Auto-selected GCS/Firestore is unavailable in this environment (${check.reason}); falling back to local disk storage (${config.dataDir}).`,
+      );
+      storage = new LocalStorageProvider(config.dataDir);
+      config.storageDriver = 'local';
+    }
+  }
   await storage.init();
 
   const nowFn = options.now ?? (() => Date.now());
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+
+  // Track shares expired via lookupActiveShare so immediate SSR->SPA follow-ups consistently receive 410 instead of 404
+  const recentlyExpiredIds = new Set<string>();
+  const markRecentlyExpired = (id: string) => {
+    recentlyExpiredIds.add(id);
+    if (recentlyExpiredIds.size > 2000) {
+      const oldest = recentlyExpiredIds.values().next().value;
+      if (oldest) recentlyExpiredIds.delete(oldest);
+    }
+  };
 
   // Per-share lock queue to serialize writes and prevent optimistic-concurrency races
   const shareLocks = new Map<string, Promise<void>>();
@@ -295,6 +333,13 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
 
     const record = await storage.getShare(shareId);
     if (!record) {
+      if (recentlyExpiredIds.has(shareId)) {
+        return {
+          ok: false,
+          status: 410,
+          message: 'This share link has expired and its files were deleted.',
+        };
+      }
       return {
         ok: false,
         status: 404,
@@ -303,6 +348,7 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
     }
 
     if (record.expiresAtMs <= nowFn()) {
+      markRecentlyExpired(shareId);
       await storage.deleteShare(shareId).catch(() => undefined);
       return {
         ok: false,
@@ -447,7 +493,8 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
         return;
       }
 
-      const rawExpiry = req.body?.expiry;
+      const rawExpiry =
+        typeof req.body?.expiry === 'string' ? req.body.expiry.trim().toLowerCase() : req.body?.expiry;
       const expiryOption: ExpiryOption = isValidExpiryOption(rawExpiry) ? rawExpiry : '7d';
 
       const extractTempDir = path.join(os.tmpdir(), `ziplink-extract-${crypto.randomUUID()}`);
@@ -599,7 +646,10 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
           manifestUrl: `${baseUrl}/s/${shareId}/manifest.json`,
           deleteUrl: `${baseUrl}/delete/${shareId}?token=${encodeURIComponent(deleteToken)}`,
           deleteToken,
+          createdAt,
           expiresAt,
+          expiresAtMs,
+          serverNowMs: nowFn(),
           expiryOption,
           archiveName,
           totalFiles: shareRecord.totalFiles,
@@ -625,26 +675,37 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
   );
 
   // Share metadata endpoint
-  app.get('/api/shares/:shareId', readDeleteLimiter, async (req, res) => {
-    setPublicReadCors(res);
-    const share = await resolveActiveShareOrRespond(req.params.shareId, res);
-    if (!share) return;
-    res.json(stripPrivateShareFields(share));
-  });
+  app.get(
+    '/api/shares/:shareId',
+    readDeleteLimiter,
+    asyncHandler(async (req, res) => {
+      setPublicReadCors(res);
+      const share = await resolveActiveShareOrRespond(req.params.shareId, res);
+      if (!share) return;
+      res.json(stripPrivateShareFields(share, nowFn()));
+    }),
+  );
 
   // Verify owner edit token endpoint
-  app.post('/api/shares/:shareId/edit-auth', readDeleteLimiter, async (req, res) => {
-    const share = await resolveActiveShareOrRespond(req.params.shareId, res);
-    if (!share) return;
-    if (!verifyEditAuthorizationOrRespond(req, res, share)) return;
-    res.json({ canEdit: true, shareId: share.shareId });
-  });
+  app.post(
+    '/api/shares/:shareId/edit-auth',
+    readDeleteLimiter,
+    asyncHandler(async (req, res) => {
+      const share = await resolveActiveShareOrRespond(req.params.shareId, res);
+      if (!share) return;
+      if (!verifyEditAuthorizationOrRespond(req, res, share)) return;
+      res.json({ canEdit: true, shareId: share.shareId });
+    }),
+  );
 
   // Safe escaped-text preview endpoint (returns JSON string, never raw HTML)
-  app.get('/api/shares/:shareId/files/:fileId/preview', readDeleteLimiter, async (req, res) => {
-    setPublicReadCors(res);
-    const share = await resolveActiveShareOrRespond(req.params.shareId, res);
-    if (!share) return;
+  app.get(
+    '/api/shares/:shareId/files/:fileId/preview',
+    readDeleteLimiter,
+    asyncHandler(async (req, res) => {
+      setPublicReadCors(res);
+      const share = await resolveActiveShareOrRespond(req.params.shareId, res);
+      if (!share) return;
 
     const fileEntry = share.files.find((f) => f.id === req.params.fileId);
     if (!fileEntry) {
@@ -686,12 +747,15 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       isActiveContent: fileEntry.isActiveContent,
       content,
     });
-  });
+  }));
 
   // Original uploaded text content endpoint (for Diff vs Original and Restore confirmation)
-  app.get('/api/shares/:shareId/files/:fileId/original', readDeleteLimiter, async (req, res) => {
-    const share = await resolveActiveShareOrRespond(req.params.shareId, res);
-    if (!share) return;
+  app.get(
+    '/api/shares/:shareId/files/:fileId/original',
+    readDeleteLimiter,
+    asyncHandler(async (req, res) => {
+      const share = await resolveActiveShareOrRespond(req.params.shareId, res);
+      if (!share) return;
 
     const fileEntry = share.files.find((f) => f.id === req.params.fileId);
     if (!fileEntry) {
@@ -728,15 +792,18 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       sha256: fileEntry.originalSha256,
       content,
     });
-  });
+  }));
 
   // Save edited text file (requires owner edit token + optimistic concurrency check)
-  app.put('/api/shares/:shareId/files/:fileId', readDeleteLimiter, async (req, res) => {
-    const { shareId, fileId } = req.params;
-    if (!isSafeStorageId(shareId) || !isSafeStorageId(fileId)) {
-      res.status(404).json({ error: 'Share or file not found.' });
-      return;
-    }
+  app.put(
+    '/api/shares/:shareId/files/:fileId',
+    readDeleteLimiter,
+    asyncHandler(async (req, res) => {
+      const { shareId, fileId } = req.params;
+      if (!isSafeStorageId(shareId) || !isSafeStorageId(fileId)) {
+        res.status(404).json({ error: 'Share or file not found.' });
+        return;
+      }
 
     const body = req.body as {
       content?: unknown;
@@ -860,19 +927,22 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       const savedEntry = updatedShare.files.find((f) => f.id === currentFile.id) ?? updatedEntry;
       res.json({
         file: savedEntry,
-        share: stripPrivateShareFields(updatedShare),
+        share: stripPrivateShareFields(updatedShare, nowFn()),
         content: nextContent,
       });
     });
-  });
+  }));
 
   // Restore original uploaded file (requires owner edit token + optimistic concurrency check)
-  app.post('/api/shares/:shareId/files/:fileId/restore', readDeleteLimiter, async (req, res) => {
-    const { shareId, fileId } = req.params;
-    if (!isSafeStorageId(shareId) || !isSafeStorageId(fileId)) {
-      res.status(404).json({ error: 'Share or file not found.' });
-      return;
-    }
+  app.post(
+    '/api/shares/:shareId/files/:fileId/restore',
+    readDeleteLimiter,
+    asyncHandler(async (req, res) => {
+      const { shareId, fileId } = req.params;
+      if (!isSafeStorageId(shareId) || !isSafeStorageId(fileId)) {
+        res.status(404).json({ error: 'Share or file not found.' });
+        return;
+      }
 
     const body = (req.body ?? {}) as {
       expectedSha256?: unknown;
@@ -968,14 +1038,14 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       const savedEntry = updatedShare.files.find((f) => f.id === currentFile.id) ?? restoredEntry;
       res.json({
         file: savedEntry,
-        share: stripPrivateShareFields(updatedShare),
+        share: stripPrivateShareFields(updatedShare, nowFn()),
         content: restored,
       });
     });
-  });
+  }));
 
   // Download full archive (including all saved edits) as a ZIP
-  const serveEditedZipDownload = async (req: Request, res: Response) => {
+  const serveEditedZipDownload = asyncHandler(async (req: Request, res: Response) => {
     const share = await resolveActiveShareOrRespond(req.params.shareId, res);
     if (!share) return;
 
@@ -1006,13 +1076,13 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(Buffer.from(zipped.buffer, zipped.byteOffset, zipped.byteLength));
-  };
+  });
 
   app.get('/s/:shareId/download.zip', readDeleteLimiter, serveEditedZipDownload);
   app.get('/api/shares/:shareId/download.zip', readDeleteLimiter, serveEditedZipDownload);
 
   // Serve raw individual file download with strict safe headers
-  const serveFileDownload = async (req: Request, res: Response) => {
+  const serveFileDownload = asyncHandler(async (req: Request, res: Response) => {
     const share = await resolveActiveShareOrRespond(req.params.shareId, res);
     if (!share) return;
 
@@ -1049,13 +1119,13 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       }
     });
     fileStreamData.stream.pipe(res);
-  };
+  });
 
   app.get('/s/:shareId/files/:fileId', readDeleteLimiter, serveFileDownload);
   app.get('/api/shares/:shareId/files/:fileId', readDeleteLimiter, serveFileDownload);
 
   // Serve direct context.md
-  const serveContextMd = async (req: Request, res: Response) => {
+  const serveContextMd = asyncHandler(async (req: Request, res: Response) => {
     setPublicReadCors(res);
     const share = await resolveActiveShareOrRespond(req.params.shareId, res);
     if (!share) return;
@@ -1073,13 +1143,13 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       res.setHeader('Content-Disposition', 'attachment; filename="context.md"');
     }
     res.send(contextMd);
-  };
+  });
 
   app.get('/s/:shareId/context.md', readDeleteLimiter, serveContextMd);
   app.get('/api/shares/:shareId/context.md', readDeleteLimiter, serveContextMd);
 
   // Serve direct manifest.json
-  const serveManifestJson = async (req: Request, res: Response) => {
+  const serveManifestJson = asyncHandler(async (req: Request, res: Response) => {
     setPublicReadCors(res);
     const share = await resolveActiveShareOrRespond(req.params.shareId, res);
     if (!share) return;
@@ -1097,13 +1167,13 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       res.setHeader('Content-Disposition', 'attachment; filename="manifest.json"');
     }
     res.send(manifest);
-  };
+  });
 
   app.get('/s/:shareId/manifest.json', readDeleteLimiter, serveManifestJson);
   app.get('/api/shares/:shareId/manifest.json', readDeleteLimiter, serveManifestJson);
 
   // AI-friendly Markdown & llms.txt endpoints
-  const serveShareMarkdown = async (req: Request, res: Response) => {
+  const serveShareMarkdown = asyncHandler(async (req: Request, res: Response) => {
     setPublicReadCors(res);
     const result = await lookupActiveShare(req.params.shareId);
     if (!result.ok) {
@@ -1122,7 +1192,7 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(markdown);
-  };
+  });
 
   app.get('/s/:shareId.md', readDeleteLimiter, serveShareMarkdown);
   app.get('/s/:shareId/llms.txt', readDeleteLimiter, serveShareMarkdown);
@@ -1159,33 +1229,35 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
 
   // Server-rendered Share URL (/s/:shareId): returns full readable SSR HTML for browsers & non-JS AI fetchers,
   // or plain Markdown if explicitly requested via Accept: text/markdown / ?format=md.
-  app.get('/s/:shareId', readDeleteLimiter, async (req, res, next) => {
-    setPublicReadCors(res);
-    const result = await lookupActiveShare(req.params.shareId);
-    const baseUrl = resolveBaseUrl(req);
+  app.get(
+    '/s/:shareId',
+    readDeleteLimiter,
+    asyncHandler(async (req, res) => {
+      setPublicReadCors(res);
+      const result = await lookupActiveShare(req.params.shareId);
+      const baseUrl = resolveBaseUrl(req);
 
-    if (wantsPlainMarkdown(req)) {
-      if (!result.ok) {
-        res
-          .status(result.status)
-          .type('text/markdown; charset=utf-8')
-          .send(`# Unavailable\n\n${result.message}\n`);
+      if (wantsPlainMarkdown(req)) {
+        if (!result.ok) {
+          res
+            .status(result.status)
+            .type('text/markdown; charset=utf-8')
+            .send(`# Unavailable\n\n${result.message}\n`);
+          return;
+        }
+        const contextMd = await storage.getContextMd(result.share.shareId);
+        const markdown = buildShareMarkdownDocument({
+          share: stripPrivateShareFields(result.share),
+          baseUrl,
+          contextMd,
+        });
+        res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.send(markdown);
         return;
       }
-      const contextMd = await storage.getContextMd(result.share.shareId);
-      const markdown = buildShareMarkdownDocument({
-        share: stripPrivateShareFields(result.share),
-        baseUrl,
-        contextMd,
-      });
-      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
-      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.send(markdown);
-      return;
-    }
 
-    try {
       if (!result.ok) {
         const title = result.status === 410 ? 'Share link expired — ZipLink' : 'Share link unavailable — ZipLink';
         await renderHtmlShell(req, res, {
@@ -1220,13 +1292,11 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
         alternateMdUrl: `${baseUrl}/s/${encodeURIComponent(publicShare.shareId)}.md`,
         includeRobotsNoindex: true,
       });
-    } catch (err) {
-      next(err);
-    }
-  });
+    }),
+  );
 
   // Immediate delete with one-time token verification
-  const handleDeleteShare = async (req: Request, res: Response) => {
+  const handleDeleteShare = asyncHandler(async (req: Request, res: Response) => {
     const { shareId } = req.params;
     if (!isSafeStorageId(shareId)) {
       res.status(404).json({ error: 'Share link not found.' });
@@ -1256,8 +1326,9 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
     }
 
     await storage.deleteShare(shareId);
+    recentlyExpiredIds.delete(shareId);
     res.json({ deleted: true, shareId });
-  };
+  });
 
   app.delete('/api/shares/:shareId', readDeleteLimiter, handleDeleteShare);
   app.post('/api/shares/:shareId/delete', readDeleteLimiter, handleDeleteShare);

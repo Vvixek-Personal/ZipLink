@@ -40,7 +40,9 @@ export interface ShareRecord {
   editTokenHash: string;
 }
 
-export type PublicShareMetadata = Omit<ShareRecord, 'deleteTokenHash' | 'editTokenHash'>;
+export type PublicShareMetadata = Omit<ShareRecord, 'deleteTokenHash' | 'editTokenHash'> & {
+  serverNowMs?: number;
+};
 
 export interface UploadSuccessPayload {
   shareId: string;
@@ -51,7 +53,10 @@ export interface UploadSuccessPayload {
   manifestUrl: string;
   deleteUrl: string;
   deleteToken: string;
+  createdAt?: string;
   expiresAt: string;
+  expiresAtMs?: number;
+  serverNowMs?: number;
   expiryOption: ExpiryOption;
   archiveName: string;
   totalFiles: number;
