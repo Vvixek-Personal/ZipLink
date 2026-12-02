@@ -1,3 +1,4 @@
+import LoadingState from './LoadingState.tsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -799,7 +800,9 @@ export const ShareView: React.FC<ShareViewProps> = ({
   if (loading) {
     return (
       <div className="space-y-6" aria-busy="true" aria-label="Loading shared archive">
-        <div className="h-20 animate-pulse rounded-[16px] border border-[var(--line)] bg-[var(--surface)]" />
+        <div className="flex h-20 items-center rounded-[16px] border border-[var(--line)] bg-[var(--surface)] px-6">
+          <LoadingState label="Loading shared archive" />
+        </div>
         <div className="flex min-h-[520px] flex-col overflow-hidden rounded-[20px] border border-[var(--line)] bg-[var(--surface)] lg:flex-row">
           <div className="h-56 animate-pulse border-b border-[var(--line)] bg-[var(--soft)] lg:h-auto lg:w-[300px] lg:border-b-0 lg:border-r" />
           <div className="flex-1 animate-pulse bg-[var(--surface)]" />
@@ -1257,7 +1260,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
               </div>
               {contextMd === null ? (
                 <div className="p-8 text-sm text-[var(--muted)]">
-                  Loading context.md...
+                  <LoadingState label="Loading context.md" />
                 </div>
               ) : (
                 <CodeEditor
@@ -1346,7 +1349,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
               </div>
               {manifestJson === null ? (
                 <div className="p-8 text-sm text-[var(--muted)]">
-                  Loading manifest.json...
+                  <LoadingState label="Loading manifest.json" />
                 </div>
               ) : (
                 <CodeEditor
@@ -1739,7 +1742,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                 </div>
               ) : fileState.loading ? (
                 <div className="p-8 text-sm text-[var(--muted)]">
-                  Loading file contents...
+                  <LoadingState label="Loading file contents" />
                 </div>
               ) : fileState.error || isOverPreviewLimit ? (
                 <div className="p-8 text-sm text-[var(--muted)] space-y-3">
