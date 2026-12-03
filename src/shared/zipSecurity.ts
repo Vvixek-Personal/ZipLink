@@ -400,13 +400,19 @@ export function resolveExpiryTimestamp(
   option: ExpiryOption,
   nowMs: number = Date.now(),
 ): { expiresAtMs: number; expiresAt: string } {
+  const envTtlMs =
+    typeof process !== 'undefined' && process.env?.ZIPLINK_PREVIEW_TTL_MS
+      ? Number.parseInt(process.env.ZIPLINK_PREVIEW_TTL_MS, 10)
+      : Number.NaN;
   const hoursMap: Record<ExpiryOption, number> = {
     '24h': 24,
     '7d': 24 * 7,
     '30d': 24 * 30,
   };
   const hours = hoursMap[option] ?? 24 * 7;
-  const expiresAtMs = nowMs + hours * 60 * 60 * 1000;
+  const expiryDurationMs =
+    Number.isFinite(envTtlMs) && envTtlMs > 0 ? envTtlMs : hours * 60 * 60 * 1000;
+  const expiresAtMs = nowMs + expiryDurationMs;
   return {
     expiresAtMs,
     expiresAt: new Date(expiresAtMs).toISOString(),

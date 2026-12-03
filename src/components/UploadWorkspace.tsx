@@ -34,6 +34,7 @@ import { hasPdfMagicHeader, isPdfFilename } from '../shared/pdfUtils.ts';
 import { SAFE_RASTER_IMAGE_EXT } from '../utils/qrShare.ts';
 import { FlightArt, FolderArt, LockArt } from './Illustrations.tsx';
 import type { WorkspaceDialogKind } from './InfoDialogs.tsx';
+import LoadingState from './LoadingState.tsx';
 
 interface UploadDropzonePanelProps {
   limits: AppLimitsInfo | null;
@@ -330,26 +331,32 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
             disabled={processing}
             aria-label="Browse files or drop a file here"
           >
-            <FolderArt image={imagesOnly} />
-            <strong>
-              {inspecting
-                ? 'Checking your file…'
-                : dragging
-                  ? 'Drop it here'
-                  : imagesOnly
-                    ? 'Drop your images here'
-                    : 'Drag & drop your file here'}
-            </strong>
-            <span className="browse-line">
-              or <b>browse files</b> on your device
-            </span>
-            <span className="file-formats">
-              {(imagesOnly ? ['PNG', 'JPG', 'WEBP'] : ['ZIP', 'PDF', 'Images']).map((fmt) => (
-                <span key={fmt}>{fmt}</span>
-              ))}
-              <i />
-              Up to {maxLabel}
-            </span>
+            {inspecting ? (
+              <div className="flex flex-col items-center justify-center py-6">
+                <LoadingState variant="Drive" label="Inspecting file structure..." />
+              </div>
+            ) : (
+              <>
+                <FolderArt image={imagesOnly} />
+                <strong>
+                  {dragging
+                    ? 'Drop it here'
+                    : imagesOnly
+                      ? 'Drop your images here'
+                      : 'Drag & drop your file here'}
+                </strong>
+                <span className="browse-line">
+                  or <b>browse files</b> on your device
+                </span>
+                <span className="file-formats">
+                  {(imagesOnly ? ['PNG', 'JPG', 'WEBP'] : ['ZIP', 'PDF', 'Images']).map((fmt) => (
+                    <span key={fmt}>{fmt}</span>
+                  ))}
+                  <i />
+                  Up to {maxLabel}
+                </span>
+              </>
+            )}
           </button>
         ) : (
           <div className="selected-files">
@@ -406,14 +413,16 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="progress-wrap">
+              <div className="progress-wrap space-y-2">
+                <LoadingState
+                  variant="Surfer"
+                  label={progress >= 96 ? 'Preparing your share…' : `Uploading files (${progress}%)`}
+                />
                 <div className="progress-track">
                   <div style={{ width: `${progress}%` }} />
                 </div>
-                <div>
-                  <span>
-                    {progress >= 96 ? 'Preparing your share…' : `Uploading ${progress}%`}
-                  </span>
+                <div className="flex justify-between items-center text-xs">
+                  <span>{progress >= 96 ? 'Preparing your share…' : `Uploading ${progress}%`}</span>
                   <button type="button" onClick={() => xhrRef.current?.abort()}>
                     Cancel
                   </button>
