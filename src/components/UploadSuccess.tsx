@@ -30,6 +30,7 @@ import {
 import { ExpiryTimer } from './ExpiryTimer.tsx';
 import { FileTile } from './Illustrations.tsx';
 import { QrShareModal } from './QrShareModal.tsx';
+import { ShineBorder } from './ShineBorder.tsx';
 
 interface UploadSuccessProps {
   result: UploadSuccessPayload;
@@ -175,7 +176,16 @@ export const UploadSuccess: React.FC<UploadSuccessProps> = ({
   return (
     <div className="workspace-container py-8 sm:py-10">
       <div className="mx-auto max-w-[820px]">
-        <section aria-live="polite" className="panel p-6 sm:p-8 space-y-6">
+        <section
+          aria-live="polite"
+          className="panel relative overflow-hidden p-6 sm:p-8 space-y-6"
+        >
+          <ShineBorder
+            borderWidth={1.5}
+            duration={14}
+            shineColor={['#3465ee', '#86a9fc', '#577ff5']}
+            className="z-10"
+          />
           {/* Header + Primary Open Actions */}
           <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex items-start gap-4 min-w-0">

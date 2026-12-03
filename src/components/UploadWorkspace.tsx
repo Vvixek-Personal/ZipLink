@@ -35,6 +35,7 @@ import { SAFE_RASTER_IMAGE_EXT } from '../utils/qrShare.ts';
 import { FlightArt, FolderArt, LockArt } from './Illustrations.tsx';
 import type { WorkspaceDialogKind } from './InfoDialogs.tsx';
 import LoadingState from './LoadingState.tsx';
+import { ShineBorder } from './ShineBorder.tsx';
 
 interface UploadDropzonePanelProps {
   limits: AppLimitsInfo | null;
@@ -541,7 +542,13 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
       </section>
 
       <div className="studio-grid">
-        <div className="upload-stack">
+        <div className="upload-stack relative">
+          <ShineBorder
+            borderWidth={1.5}
+            duration={14}
+            shineColor={['#3465ee', '#86a9fc', '#8b68c7']}
+            className="z-10"
+          />
           <UploadDropzonePanel limits={limits} onUploadSuccess={onUploadSuccess} />
           <div className="upload-footnote">
             <span>
