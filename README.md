@@ -145,3 +145,24 @@ For multi-instance production deployment on **Google Cloud Run** with **private 
 - **PDF language & OCR scope:** Built-in optional browser OCR only configures **English (`eng`)** (`@tesseract.js-data/eng`). OCR accuracy drops on handwriting, skewed or low-DPI scans, or complex multi-column tables; always review recognized text before relying on it.
 - **PDF canvas/export limits:** To avoid browser memory exhaustion, per-page image export enforces a `8192 px` maximum side length, `24 MP` pixel area cap, and `100`-page batch export cap (pages exceeding these bounds display a clear error).
 - **In-memory rate limiting:** Default `express-rate-limit` store is per-instance; for multi-instance Cloud Run scaling, configure Cloud Armor or a shared Redis store.
+
+### Import a GitHub repository
+
+On the sharing workspace, paste a public repository URL such as
+`https://github.com/owner/repo` (a trailing `.git` is also supported).
+ZipLink automatically downloads the repository's default branch, safely extracts
+it, and shows the same share-link result as a ZIP upload. No manual ZIP download
+or GitHub sign-in is needed. You can also type the URL and click **Create share
+link**. Choose the expiration before pasting; the default is seven days.
+
+Imports are snapshots, not live GitHub syncs. Private repositories and links to
+individual files, folders, or branch pages are not supported. Existing compressed
+size, extracted size, file count, rate limits, and expiration rules also apply to
+imports. Anyone with the resulting link can read the imported files, and likely
+sensitive filenames are listed on the result page.
+
+API: `POST /api/shares/github` with JSON
+`{"url":"https://github.com/owner/repo","expiry":"7d"}` returns the standard
+share-creation response, including `shareUrl`. Server-side downloads are restricted
+to GitHub's archive host, do not follow redirects, are streamed with a byte limit,
+and time out after 90 seconds.

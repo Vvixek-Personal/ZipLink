@@ -17,6 +17,7 @@ interface StartedServer {
 
 async function startTestServer(
   configOverrides: Record<string, unknown> = {},
+  githubFetch?: typeof fetch,
 ): Promise<StartedServer> {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ziplink-test-data-'));
   let currentNow = Date.UTC(2026, 10, 21, 12, 0, 0);
@@ -24,6 +25,7 @@ async function startTestServer(
   const { app, storage } = await createZipLinkApp({
     config: { dataDir, ...configOverrides },
     disableRateLimit: true,
+    githubFetch,
     now: () => currentNow,
   });
 
@@ -945,3 +947,68 @@ test('Multi-image upload serves safe raster image previews, rejects fake/SVG ima
 });
 
 
+
+
+test('GitHub repository import creates a full share using the default-branch archive', async () => {
+  let requests = 0;
+  const githubFetch: typeof fetch = async (url, init) => {
+    requests++;
+    assert.equal(url, 'https://codeload.github.com/example/project/zip/HEAD');
+    assert.equal(init?.redirect, 'error');
+    return new Response(Buffer.from(zipSync({
+      'project-main/README.md': strToU8('# Imported repository'),
+      'project-main/src/index.ts': strToU8('export const imported = true;'),
+    })));
+  };
+  const srv = await startTestServer({}, githubFetch);
+  try {
+    const response = await fetch(`${srv.baseUrl}/api/shares/github`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://github.com/example/project.git', expiry: '24h' }),
+    });
+    assert.equal(response.status, 201);
+    const share = await response.json();
+    assert.equal(share.totalFiles, 2);
+    assert.equal(share.archiveName, 'project.zip');
+    assert.equal(share.expiryOption, '24h');
+    assert.equal(share.shareUrl, `${srv.baseUrl}/s/${share.shareId}`);
+    assert.match(share.contextMd, /Imported repository/);
+    assert.ok(share.editToken);
+    assert.ok(share.deleteToken);
+    const metadata = await (await fetch(`${srv.baseUrl}/api/shares/${share.shareId}`)).json();
+    assert.equal(metadata.totalFiles, 2);
+    assert.equal(metadata.editTokenHash, undefined);
+    const page = await fetch(share.shareUrl);
+    assert.equal(page.status, 200);
+
+    for (const url of ['https://example.com/repo', 'http://github.com/example/project', 'https://github.com/example/project/tree/main']) {
+      const invalid = await fetch(`${srv.baseUrl}/api/shares/github`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }),
+      });
+      assert.equal(invalid.status, 400);
+    }
+    assert.equal(requests, 1, 'Invalid URLs must not trigger network requests');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('GitHub imports enforce existing extraction limits and reject corrupt archives', async () => {
+  for (const [bytes, config, status] of [
+    [Buffer.from('not a zip'), {}, 400],
+    [Buffer.from(zipSync({ 'repo/a.txt': strToU8('a'), 'repo/b.txt': strToU8('b') })), { maxEntryCount: 1 }, 413],
+  ] as const) {
+    const srv = await startTestServer(config, async () => new Response(bytes));
+    try {
+      const response = await fetch(`${srv.baseUrl}/api/shares/github`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://github.com/example/project' }),
+      });
+      assert.equal(response.status, status);
+      assert.equal((await fs.readdir(path.join(srv.dataDir, 'shares'))).length, 0);
+    } finally {
+      await srv.close();
+    }
+  }
+});

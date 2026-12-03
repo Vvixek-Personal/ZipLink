@@ -8,6 +8,7 @@ import rateLimit from 'express-rate-limit';
 import multer from 'multer';
 import { zipSync } from 'fflate';
 import { loadConfig, type ZipLinkConfig } from './config.ts';
+import { downloadGitHubRepository } from './githubImport.ts';
 import {
   createStorageProvider,
   GcsFirestoreStorageProvider,
@@ -105,6 +106,7 @@ export interface CreateAppOptions {
   config?: Partial<ZipLinkConfig>;
   storage?: StorageProvider;
   disableRateLimit?: boolean;
+  githubFetch?: typeof fetch;
   now?: () => number;
   renderHtmlShell?: (
     req: Request,
@@ -487,9 +489,36 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
 
   // Upload & extract ZIP / PDF / Image collection endpoint
   app.post(
-    '/api/shares',
+    ['/api/shares', '/api/shares/github'],
     uploadLimiter,
+    asyncHandler(async (req, res, next) => {
+      if (req.path !== '/api/shares/github') return next();
+      if (typeof req.body?.url !== 'string') {
+        res.status(400).json({ error: 'A public GitHub repository URL is required.' });
+        return;
+      }
+      const destination = path.join(uploadTempRoot, `${crypto.randomUUID()}.upload`);
+      try {
+        const downloaded = await downloadGitHubRepository(
+          req.body.url, destination, config.maxCompressedBytes, options.githubFetch,
+        );
+        // Feed the downloaded archive through the same extraction, storage and cleanup path as uploads.
+        req.files = { archive: [{
+          path: destination,
+          originalname: downloaded.archiveName,
+          size: downloaded.size,
+        } as Express.Multer.File] };
+        next();
+      } catch (error) {
+        if (error instanceof ZipExtractionError) {
+          res.status(error.statusCode).json({ error: error.message });
+          return;
+        }
+        throw error;
+      }
+    }),
     (req, res, next) => {
+      if (req.path === '/api/shares/github') return next();
       upload.fields([
         { name: 'archive', maxCount: 1 },
         { name: 'images', maxCount: 30 },

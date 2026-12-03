@@ -10,6 +10,7 @@ import {
   FileArchive,
   FileText,
   Grid2X2,
+  Github,
   Image as ImageIcon,
   Info,
   Link2,
@@ -28,6 +29,7 @@ import type {
   SensitiveFileWarning,
   UploadSuccessPayload,
 } from '../shared/types.ts';
+import { parseGitHubRepository } from '../shared/github.ts';
 import { formatBytes } from '../shared/zipSecurity.ts';
 import { inspectZipFileInBrowser } from '../shared/zipInspect.ts';
 import { hasPdfMagicHeader, isPdfFilename } from '../shared/pdfUtils.ts';
@@ -64,7 +66,10 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
   const xhrRef = useRef<XMLHttpRequest | null>(null);
   const dragDepthRef = useRef(0);
   const busyRef = useRef(false);
+  const githubAbortRef = useRef<AbortController | null>(null);
 
+  const [githubUrl, setGithubUrl] = useState('');
+  const [githubImporting, setGithubImporting] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [expiry, setExpiry] = useState<ExpiryOption>('7d');
   const [dragging, setDragging] = useState(false);
@@ -105,6 +110,7 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
         return;
       }
 
+      setGithubUrl('');
       setApproved(false);
       setWarnings([]);
       setInspecting(true);
@@ -153,10 +159,49 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
   );
 
   // Allow pasting images directly from clipboard into the workspace
+  const importGitHub = useCallback(async (url: string) => {
+    if (busyRef.current || imagesOnly) return;
+    setGithubUrl(url.trim());
+    if (!parseGitHubRepository(url)) {
+      setError('Paste a public repository URL such as https://github.com/owner/repo.');
+      return;
+    }
+    busyRef.current = true;
+    setGithubImporting(true);
+    setError('');
+    const controller = new AbortController();
+    githubAbortRef.current = controller;
+    try {
+      const response = await fetch('/api/shares/github', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: url.trim(), expiry }),
+        signal: controller.signal,
+      });
+      const body = await response.json();
+      if (!response.ok || !body.shareId) throw new Error(body.error || 'GitHub import failed. Please try again.');
+      onUploadSuccess(body as UploadSuccessPayload);
+    } catch (error) {
+      setError(controller.signal.aborted
+        ? 'GitHub import canceled. You can retry.'
+        : error instanceof Error ? error.message : 'Unable to import this repository. Please try again.');
+    } finally {
+      busyRef.current = false;
+      setGithubImporting(false);
+      githubAbortRef.current = null;
+    }
+  }, [expiry, imagesOnly, onUploadSuccess]);
+
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const targetTag = (e.target as HTMLElement | null)?.tagName;
       if (targetTag === 'INPUT' || targetTag === 'TEXTAREA') return;
+      const text = e.clipboardData?.getData('text/plain') ?? '';
+      if (!imagesOnly && parseGitHubRepository(text)) {
+        e.preventDefault();
+        void importGitHub(text);
+        return;
+      }
       const pastedImages = Array.from(e.clipboardData?.files ?? []).filter((f) =>
         f.type.startsWith('image/'),
       );
@@ -167,9 +212,12 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [pick]);
+  }, [pick, importGitHub, imagesOnly]);
 
-  useEffect(() => () => xhrRef.current?.abort(), []);
+  useEffect(() => () => {
+    xhrRef.current?.abort();
+    githubAbortRef.current?.abort();
+  }, []);
 
   const clear = () => {
     setFiles([]);
@@ -183,6 +231,10 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
   const handleUpload = (e: React.FormEvent) => {
     e.preventDefault();
     if (busyRef.current) return;
+    if (!imagesOnly && githubUrl.trim()) {
+      void importGitHub(githubUrl);
+      return;
+    }
     if (files.length === 0) {
       inputRef.current?.click();
       return;
@@ -254,7 +306,7 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
     req.send(form);
   };
 
-  const processing = progress !== null || inspecting;
+  const processing = progress !== null || inspecting || githubImporting;
   const selected = files.length > 0;
   const imageFiles = selected && files.every((f) => SAFE_RASTER_IMAGE_EXT.test(f.name));
 
@@ -271,12 +323,41 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
           </div>
           <div>
             <h2>Create a share</h2>
-            <p>A new link starts with a file.</p>
+            <p>Drop a file or paste a GitHub repository link.</p>
           </div>
           <span className={`ready-pill ${processing ? 'is-working' : ''}`}>
             <i />
             {processing ? 'Working' : selected ? 'Selected' : 'Ready'}
           </span>
+        </div>
+      )}
+
+      {!imagesOnly && (
+        <div className="github-import">
+          <label htmlFor={`${fileInputId}-github`}>
+            <Github size={16} /> Import a public GitHub repository
+          </label>
+          <input
+            id={`${fileInputId}-github`}
+            type="url"
+            placeholder="https://github.com/owner/repo"
+            value={githubUrl}
+            onChange={(event) => setGithubUrl(event.target.value)}
+            disabled={processing}
+            aria-describedby={`${fileInputId}-github-hint`}
+          />
+          <p id={`${fileInputId}-github-hint`}>
+            Paste to automatically extract the default branch and create a share link.
+            Anyone with the link can read the imported files.
+          </p>
+          {githubImporting && (
+            <div role="status" className="github-import-status">
+              <LoaderCircle size={16} className="animate-spin" />
+              <span>Downloading repository and creating your share…</span>
+              <button type="button" onClick={() => githubAbortRef.current?.abort()}>Cancel</button>
+            </div>
+          )}
+          <div className="github-import-divider">or upload files</div>
         </div>
       )}
 
@@ -536,7 +617,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
           <h1>
             One drop. <span>One link.</span>
           </h1>
-          <p>Turn your archives, documents, and images into shareable links.</p>
+          <p>Turn GitHub repos, archives, documents, and images into shareable links.</p>
         </div>
         <FlightArt />
       </section>
