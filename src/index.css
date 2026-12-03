@@ -2462,3 +2462,15 @@
     display: none;
   }
 }
+
+/* Repository import shares the upload panel's expiry and result flow. */
+.github-import { margin-bottom: 18px; }
+.github-import > label { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; font-size: 13px; font-weight: 600; }
+.github-import > input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 9px; padding: 11px 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+.github-import > input:focus-visible { outline: 2px solid #3465ee; outline-offset: 2px; }
+.github-import > input:disabled { opacity: .6; }
+.github-import > p { margin-top: 8px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.github-import-divider { display: flex; align-items: center; gap: 12px; margin-top: 18px; color: var(--muted); font-size: 11px; }
+.github-import-divider::before, .github-import-divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.github-import-status { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12px; color: var(--muted); }
+.github-import-status > button { margin-left: auto; text-decoration: underline; }
