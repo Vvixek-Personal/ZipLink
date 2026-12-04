@@ -8,7 +8,3 @@ coverage/
 !.env.example
 data/
 .playwright-cli/
-.next/
-out/
-next-env.d.ts
-*.tsbuildinfo
