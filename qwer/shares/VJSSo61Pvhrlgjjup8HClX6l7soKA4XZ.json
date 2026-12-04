@@ -1,0 +1,34 @@
+{
+  "shareId": "VJSSo61Pvhrlgjjup8HClX6l7soKA4XZ",
+  "archiveName": "archive-locked.zip",
+  "createdAt": "2026-12-03T17:42:16.310Z",
+  "expiresAt": "2026-12-10T17:42:16.310Z",
+  "expiresAtMs": 1796924536310,
+  "expiryOption": "7d",
+  "totalFiles": 1,
+  "totalExtractedBytes": 45,
+  "contextIncludedCount": 1,
+  "contextOmittedCount": 0,
+  "sensitiveWarnings": [],
+  "files": [
+    {
+      "id": "728ef4b7-6fa6-4a47-ba5f-1d9625820341",
+      "relativePath": "secret/notes.txt",
+      "sizeBytes": 45,
+      "sha256": "51329728fb8e692e42277e51b7c96b0d9c8d328875b67bb3f9f4ab3eb2799409",
+      "originalSizeBytes": 45,
+      "originalSha256": "51329728fb8e692e42277e51b7c96b0d9c8d328875b67bb3f9f4ab3eb2799409",
+      "version": 1,
+      "isEdited": false,
+      "lastModifiedAt": null,
+      "isText": true,
+      "isActiveContent": false,
+      "includedInContextMd": true,
+      "omissionReason": null,
+      "approxTokens": 12
+    }
+  ],
+  "deleteTokenHash": "82cda918c8dbdbffe00524e56cdb2c6711db99910a00c0180e0205b21204ebe4",
+  "editTokenHash": "14ba416fe375aa7a9d281a7286254e9fa6421dad1efb8ec0f304a3e9e3492593",
+  "passwordHash": "scrypt$18f8e2fcb96ce448a2d526a1fe718e8f$54d5f3ad0e1574bf4c0a6f50a157d5757fae6320f573ed909e67fe6a29210db3774b1399b86cc26bfee33497b937210ed1f64abe58ec72820961fbfd2751cc20"
+}

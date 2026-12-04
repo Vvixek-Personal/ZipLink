@@ -11,6 +11,7 @@ import {
   formatBytes,
 } from '../shared/zipSecurity.ts';
 import type { TextFileContentInput } from '../shared/contextBuilder.ts';
+import { estimateTokensFromBytes, estimateTokensFromText } from '../shared/contextTokens.ts';
 
 export class ZipExtractionError extends Error {
   statusCode: number;
@@ -347,6 +348,11 @@ export async function safelyExtractZipToTempDir(params: {
                 isActiveContent: isActiveWebContent(normalizedPath),
                 includedInContextMd: false,
                 omissionReason,
+                approxTokens: isText
+                  ? textContent !== null
+                    ? estimateTokensFromText(textContent)
+                    : estimateTokensFromBytes(entryBytes)
+                  : 0,
               };
 
               files.push({ file: fileEntry, textContent });

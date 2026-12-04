@@ -1,0 +1,50 @@
+{
+  "shareId": "BZ21aWWad2pFj9JildiKRWPLy7hCXxcF",
+  "archiveName": "shared-files-2.zip",
+  "createdAt": "2026-12-03T18:59:58.815Z",
+  "expiresAt": "2026-12-04T18:59:58.815Z",
+  "expiresAtMs": 1796410798815,
+  "expiryOption": "24h",
+  "totalFiles": 2,
+  "totalExtractedBytes": 152,
+  "contextIncludedCount": 2,
+  "contextOmittedCount": 0,
+  "sensitiveWarnings": [],
+  "files": [
+    {
+      "id": "772a102d-5481-4b85-8893-9f3570ea6605",
+      "relativePath": "config.json",
+      "sizeBytes": 99,
+      "sha256": "8fe16c6c512ba48da7a572435ab7d86bb9295fe0548c9d5d294beb7f30bf5908",
+      "originalSizeBytes": 99,
+      "originalSha256": "8fe16c6c512ba48da7a572435ab7d86bb9295fe0548c9d5d294beb7f30bf5908",
+      "version": 1,
+      "isEdited": false,
+      "lastModifiedAt": null,
+      "isText": true,
+      "isActiveContent": false,
+      "includedInContextMd": true,
+      "omissionReason": null,
+      "approxTokens": 25
+    },
+    {
+      "id": "8fe0a102-fe54-4d78-be4f-551eaff13ce7",
+      "relativePath": "README.md",
+      "sizeBytes": 53,
+      "sha256": "1a149ec42a6b05f478d7ac48d4cd1fec76918248dd9f06887cfbf1ed96a6ad70",
+      "originalSizeBytes": 53,
+      "originalSha256": "1a149ec42a6b05f478d7ac48d4cd1fec76918248dd9f06887cfbf1ed96a6ad70",
+      "version": 1,
+      "isEdited": false,
+      "lastModifiedAt": null,
+      "isText": true,
+      "isActiveContent": false,
+      "includedInContextMd": true,
+      "omissionReason": null,
+      "approxTokens": 14
+    }
+  ],
+  "deleteTokenHash": "86108c1faba8207999421a0a3d1dd4d20e47f6ac8ab13e0c68aecd973705694a",
+  "editTokenHash": "42638d67d0cd509eb19b8f25677ade4f5fc88bf248cc9b10a4c28708251d4bec",
+  "passwordHash": null
+}

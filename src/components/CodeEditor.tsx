@@ -45,6 +45,7 @@ interface CodeEditorProps {
   wordWrap: boolean;
   effectiveTheme: 'light' | 'dark';
   ariaLabel: string;
+  scrollToLine?: { line: number; token: number } | null;
   onChange?: (nextValue: string) => void;
   onSaveShortcut?: () => void;
   onHistoryStateChange?: (state: { canUndo: boolean; canRedo: boolean }) => void;
@@ -208,6 +209,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(
       wordWrap,
       effectiveTheme,
       ariaLabel,
+      scrollToLine,
       onChange,
       onSaveShortcut,
       onHistoryStateChange,
@@ -216,6 +218,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(
   ) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<EditorView | null>(null);
+    const appliedScrollTokenRef = useRef<number | null>(null);
 
     const onChangeRef = useRef(onChange);
     const onSaveRef = useRef(onSaveShortcut);
@@ -343,6 +346,27 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [docKey, value]);
+
+    // Jump & center on a requested line number (e.g. from cross-file Ctrl+K search)
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view || !scrollToLine) return;
+      if (appliedScrollTokenRef.current === scrollToLine.token) return;
+      appliedScrollTokenRef.current = scrollToLine.token;
+
+      const raf = window.requestAnimationFrame(() => {
+        const activeView = viewRef.current;
+        if (!activeView) return;
+        const clampedLine = Math.max(1, Math.min(scrollToLine.line, activeView.state.doc.lines));
+        const lineInfo = activeView.state.doc.line(clampedLine);
+        activeView.dispatch({
+          selection: { anchor: lineInfo.from, head: lineInfo.to },
+          effects: EditorView.scrollIntoView(lineInfo.from, { y: 'center' }),
+        });
+        activeView.focus();
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }, [scrollToLine, docKey, value]);
 
     // Reconfigure language dynamically
     useEffect(() => {

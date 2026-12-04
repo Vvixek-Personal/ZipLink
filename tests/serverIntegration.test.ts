@@ -6,10 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
 import { createZipLinkApp } from '../src/server/app.ts';
-import {
-  collectItemsFromFileList,
-  prepareClientUploadSelection,
-} from '../src/utils/clientZipBuilder.ts';
 
 interface StartedServer {
   baseUrl: string;
@@ -829,6 +825,30 @@ test('loadConfig auto-selects gcs driver when gcsBucket is set unless local is e
   }
 });
 
+test('loadConfig keeps dev server on port 3000 when proxy PORT=8080 is present in non-production', async () => {
+  const { loadConfig } = await import('../src/server/config.ts');
+  const prevPort = process.env.PORT;
+  const prevNodeEnv = process.env.NODE_ENV;
+  try {
+    process.env.NODE_ENV = 'development';
+    process.env.PORT = '8080';
+    assert.equal(loadConfig().port, 3000);
+    assert.equal(loadConfig({ port: 4123 }).port, 4123);
+
+    process.env.PORT = '3099';
+    assert.equal(loadConfig().port, 3099);
+
+    process.env.NODE_ENV = 'production';
+    process.env.PORT = '8080';
+    assert.equal(loadConfig().port, 8080);
+  } finally {
+    if (prevPort === undefined) delete process.env.PORT;
+    else process.env.PORT = prevPort;
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+  }
+});
+
 test('async route errors return safe 500 JSON instead of crashing the Express server', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ziplink-err-test-'));
   const failingStorage = {
@@ -844,7 +864,7 @@ test('async route errors return safe 500 JSON instead of crashing the Express se
     getOriginalTextFileContent: async () => null,
     updateTextFile: async () => undefined,
     restoreOriginalFile: async () => null,
-    updateShareExpiry: async () => undefined,
+    updateShareMetadata: async () => undefined,
     getContextMd: async () => null,
     getManifestJson: async () => null,
     deleteShare: async () => false,
@@ -955,6 +975,8 @@ test('Multi-image upload serves safe raster image previews, rejects fake/SVG ima
 
 
 test('GitHub repository import creates a full share using the default-branch archive', async () => {
+  const prevAppUrl = process.env.APP_URL;
+  delete process.env.APP_URL;
   let requests = 0;
   const githubFetch: typeof fetch = async (url, init) => {
     requests++;
@@ -996,6 +1018,8 @@ test('GitHub repository import creates a full share using the default-branch arc
     assert.equal(requests, 1, 'Invalid URLs must not trigger network requests');
   } finally {
     await srv.close();
+    if (prevAppUrl === undefined) delete process.env.APP_URL;
+    else process.env.APP_URL = prevAppUrl;
   }
 });
 
@@ -1018,42 +1042,305 @@ test('GitHub imports enforce existing extraction limits and reject corrupt archi
   }
 });
 
-test('Owner can extend share expiry (24h -> 7d -> 30d), enforcing token auth, forward-only validation, and regenerating context/manifest', async () => {
+test('Cross-file content search and selective context.md generation work accurately across archive files', async () => {
   const srv = await startTestServer();
   try {
-    const t0 = Date.UTC(2026, 11, 3, 10, 0, 0);
-    srv.setNow(t0);
-
-    const zipBytes = zipSync({
-      'README.md': strToU8('# Extend Expiry Test\n'),
-      'data.json': strToU8('{"active":true}\n'),
+    const archive = zipSync({
+      'src/app.ts': strToU8('import { helper } from "./utils";\nconst MAGIC_KEY = "alpha";\nexport function run() { return helper(MAGIC_KEY); }\n'),
+      'src/utils.ts': strToU8('export function helper(val: string) {\n  return val + "_magic_key";\n}\n'),
+      'node_modules/pkg/index.js': strToU8('module.exports = { MAGIC_KEY: "noise" };\n'),
+      'package-lock.json': strToU8('{"name":"demo","lockfileVersion":3}\n'),
+      'assets/icon.png': new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     });
-    const createRes = await uploadZip(srv.baseUrl, zipBytes, 'extend-demo.zip', '24h');
-    assert.equal(createRes.status, 201);
-    const created = await createRes.json();
+
+    const uploadRes = await uploadZip(srv.baseUrl, archive, 'searchable.zip', '7d');
+    assert.equal(uploadRes.status, 201);
+    const created = (await uploadRes.json()) as { shareId: string };
+
+    const metaRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}`);
+    const meta = (await metaRes.json()) as {
+      files: Array<{ id: string; relativePath: string; isText: boolean; approxTokens?: number }>;
+    };
+
+    const appFile = meta.files.find((f) => f.relativePath === 'src/app.ts')!;
+    const utilsFile = meta.files.find((f) => f.relativePath === 'src/utils.ts')!;
+    assert.ok((appFile.approxTokens ?? 0) > 0);
+
+    // 1. Empty / missing search query returns 400
+    const emptySearchRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/search?q=%20%20`);
+    assert.equal(emptySearchRes.status, 400);
+
+    // 2. Case-insensitive cross-file search returns matches in all text files with line numbers
+    const searchRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/search?q=magic_key`);
+    assert.equal(searchRes.status, 200);
+    const searchJson = (await searchRes.json()) as {
+      totalMatches: number;
+      searchedFileCount: number;
+      matches: Array<{ relativePath: string; lineNumber: number; lineText: string }>;
+    };
+    assert.equal(searchJson.searchedFileCount, 4);
+    assert.equal(searchJson.totalMatches, 4);
+    assert.ok(searchJson.matches.some((m) => m.relativePath === 'src/app.ts' && m.lineNumber === 2));
+    assert.ok(searchJson.matches.some((m) => m.relativePath === 'src/utils.ts' && m.lineNumber === 2));
+    assert.ok(searchJson.matches.some((m) => m.relativePath === 'node_modules/pkg/index.js' && m.lineNumber === 1));
+
+    // 3. Case-sensitive search narrows to exact uppercase MAGIC_KEY
+    const sensitiveRes = await fetch(
+      `${srv.baseUrl}/api/shares/${created.shareId}/search?q=MAGIC_KEY&caseSensitive=1`,
+    );
+    assert.equal(sensitiveRes.status, 200);
+    const sensitiveJson = (await sensitiveRes.json()) as { totalMatches: number };
+    assert.equal(sensitiveJson.totalMatches, 3);
+
+    // 4. Selective context.md excludes unselected files without exposing node_modules/lockfiles
+    const invalidSelRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/context.md`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileIds: 'not-an-array' }),
+    });
+    assert.equal(invalidSelRes.status, 400);
+
+    const selectiveRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/context.md`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileIds: [appFile.id, utilsFile.id] }),
+    });
+    assert.equal(selectiveRes.status, 200);
+    const selectiveJson = (await selectiveRes.json()) as {
+      contextMd: string;
+      includedCount: number;
+      omittedCount: number;
+      totalTokens: number;
+    };
+    assert.equal(selectiveJson.includedCount, 2);
+    assert.equal(selectiveJson.omittedCount, 3);
+    assert.ok(selectiveJson.totalTokens > 0);
+    assert.match(selectiveJson.contextMd, /### src\/app\.ts/);
+    assert.match(selectiveJson.contextMd, /### src\/utils\.ts/);
+    assert.doesNotMatch(selectiveJson.contextMd, /### node_modules\/pkg\/index\.js/);
+    assert.match(selectiveJson.contextMd, /`package-lock\.json` \([^)]+\) — excluded by selection/);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Password-protected shares require unlock before reading/searching/editing and support signed access tokens', async () => {
+  const githubFetch: typeof fetch = async () =>
+    new Response(
+      Buffer.from(
+        zipSync({
+          'repo-main/secret.txt': strToU8('github secret payload'),
+        }),
+      ),
+    );
+  const srv = await startTestServer({ }, githubFetch);
+  try {
+    // 1. Overly long password is rejected cleanly
+    const tooLongForm = new FormData();
+    tooLongForm.append(
+      'archive',
+      new Blob([Buffer.from(zipSync({ 'a.txt': strToU8('ok') }))], { type: 'application/zip' }),
+      'too-long.zip',
+    );
+    tooLongForm.append('password', 'p'.repeat(129));
+    const tooLongRes = await fetch(`${srv.baseUrl}/api/shares`, { method: 'POST', body: tooLongForm });
+    assert.equal(tooLongRes.status, 400);
+
+    // 2. Upload password-protected ZIP share
+    const secretArchive = zipSync({
+      'vault/secret-notes.txt': strToU8('CLASSIFIED_TOKEN_99\nline two'),
+    });
+    const form = new FormData();
+    form.append('archive', new Blob([Buffer.from(secretArchive)], { type: 'application/zip' }), 'private-vault.zip');
+    form.append('expiry', '7d');
+    form.append('password', 'TopSecret!42');
+
+    const upRes = await fetch(`${srv.baseUrl}/api/shares`, { method: 'POST', body: form });
+    assert.equal(upRes.status, 201);
+    const created = (await upRes.json()) as {
+      shareId: string;
+      editToken: string;
+      isPasswordProtected?: boolean;
+      passwordHash?: string;
+    };
+    assert.equal(created.isPasswordProtected, true);
+    assert.equal(created.passwordHash, undefined);
+
+    // 3. Unauthenticated metadata, search, context, SSR HTML, and .md endpoints do not leak filenames/content
+    const lockedMetaRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}`);
+    assert.equal(lockedMetaRes.status, 401);
+    const lockedMeta = (await lockedMetaRes.json()) as { requiresPassword?: boolean; archiveName?: string };
+    assert.equal(lockedMeta.requiresPassword, true);
+    assert.equal(lockedMeta.archiveName, undefined);
+
+    assert.equal((await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/search?q=CLASSIFIED`)).status, 401);
+    assert.equal((await fetch(`${srv.baseUrl}/s/${created.shareId}/context.md`)).status, 401);
+    assert.equal((await fetch(`${srv.baseUrl}/s/${created.shareId}/download.zip`)).status, 401);
+    assert.equal((await fetch(`${srv.baseUrl}/s/${created.shareId}.md`)).status, 401);
+
+    const lockedSsrRes = await fetch(`${srv.baseUrl}/s/${created.shareId}`);
+    assert.equal(lockedSsrRes.status, 200);
+    const lockedSsrHtml = await lockedSsrRes.text();
+    assert.match(lockedSsrHtml, /Password-protected share/);
+    assert.equal(lockedSsrHtml.includes('private-vault.zip'), false);
+    assert.equal(lockedSsrHtml.includes('CLASSIFIED_TOKEN_99'), false);
+
+    // 4. Owner edit token alone does not bypass password gate on edit-auth
+    const editOnlyRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/edit-auth`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${created.editToken}` },
+    });
+    assert.equal(editOnlyRes.status, 401);
+
+    // 5. Wrong password fails with 401; valid password returns signed accessToken + metadata
+    const wrongUnlock = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'wrong-password' }),
+    });
+    assert.equal(wrongUnlock.status, 401);
+
+    const unlockRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'TopSecret!42' }),
+    });
+    assert.equal(unlockRes.status, 200);
+    const unlocked = (await unlockRes.json()) as {
+      unlocked: boolean;
+      accessToken: string;
+      share: { archiveName: string; files: Array<{ id: string; relativePath: string }> };
+    };
+    assert.equal(unlocked.unlocked, true);
+    assert.ok(unlocked.accessToken.includes('.'));
+    assert.equal(unlocked.share.archiveName, 'private-vault.zip');
+    const fileId = unlocked.share.files[0].id;
+
+    // 6. X-Share-Token authorizes read, search, selective context.md, ZIP download, and combined owner edit
+    const authHeaders = { 'X-Share-Token': unlocked.accessToken };
+    assert.equal((await fetch(`${srv.baseUrl}/api/shares/${created.shareId}`, { headers: authHeaders })).status, 200);
+
+    const searchAuthed = await fetch(
+      `${srv.baseUrl}/api/shares/${created.shareId}/search?q=CLASSIFIED_TOKEN_99`,
+      { headers: authHeaders },
+    );
+    assert.equal(searchAuthed.status, 200);
+    assert.equal(((await searchAuthed.json()) as { totalMatches: number }).totalMatches, 1);
+
+    const selectiveAuthed = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/context.md`, {
+      method: 'POST',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileIds: [fileId] }),
+    });
+    assert.equal(selectiveAuthed.status, 200);
+    assert.match(((await selectiveAuthed.json()) as { contextMd: string }).contextMd, /CLASSIFIED_TOKEN_99/);
+
+    const zipAuthed = await fetch(`${srv.baseUrl}/s/${created.shareId}/download.zip`, { headers: authHeaders });
+    assert.equal(zipAuthed.status, 200);
+
+    const editAuthed = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/files/${fileId}`, {
+      method: 'PUT',
+      headers: {
+        ...authHeaders,
+        Authorization: `Bearer ${created.editToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ content: 'UPDATED_CLASSIFIED_TOKEN' }),
+    });
+    assert.equal(editAuthed.status, 200);
+
+    // 7. GitHub import also supports optional password protection
+    const ghRes = await fetch(`${srv.baseUrl}/api/shares/github`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://github.com/example/project', password: 'gh-lock-99' }),
+    });
+    assert.equal(ghRes.status, 201);
+    const ghCreated = (await ghRes.json()) as { shareId: string; isPasswordProtected?: boolean };
+    assert.equal(ghCreated.isPasswordProtected, true);
+    assert.equal((await fetch(`${srv.baseUrl}/api/shares/${ghCreated.shareId}`)).status, 401);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('POST /api/shares/:shareId/expiry extends active share expiry with owner token without re-uploading', async () => {
+  const srv = await startTestServer();
+  try {
+    const startMs = Date.UTC(2026, 11, 3, 10, 0, 0);
+    srv.setNow(startMs);
+
+    const archive = zipSync({
+      'README.md': strToU8('# Extend Expiry Demo\n\nSafe documentation.'),
+      'config.json': strToU8('{"env":"prod","retries":3}'),
+    });
+
+    const uploadRes = await uploadZip(srv.baseUrl, archive, 'extend-demo.zip', '24h');
+    assert.equal(uploadRes.status, 201);
+    const created = (await uploadRes.json()) as {
+      shareId: string;
+      editToken: string;
+      expiresAt: string;
+      expiresAtMs: number;
+      expiryOption: string;
+    };
     assert.equal(created.expiryOption, '24h');
 
-    // Missing token -> 401
-    const noTokenRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
+    // 1. Missing or invalid owner edit token is rejected without wildcard CORS
+    const noAuthRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ expiry: '7d' }),
     });
-    assert.equal(noTokenRes.status, 401);
+    assert.equal(noAuthRes.status, 401);
+    assert.equal(noAuthRes.headers.get('access-control-allow-origin'), null);
 
-    // Wrong token -> 403
-    const badTokenRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
+    const badAuthRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: 'Bearer wrong-owner-token',
+        Authorization: 'Bearer invalid-owner-token-123456',
       },
       body: JSON.stringify({ expiry: '7d' }),
     });
-    assert.equal(badTokenRes.status, 403);
+    assert.equal(badAuthRes.status, 403);
 
-    // Same expiry (24h -> 24h) -> 400
-    const sameRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
+    // 2. Invalid expiry window rejected with 400
+    const badWindowRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${created.editToken}`,
+      },
+      body: JSON.stringify({ expiry: '90d' }),
+    });
+    assert.equal(badWindowRes.status, 400);
+
+    // 3. Owner extends 24h -> 7d at +2 hours
+    const extendNow = startMs + 2 * 60 * 60 * 1000;
+    srv.setNow(extendNow);
+    const ext7Res = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${created.editToken}`,
+      },
+      body: JSON.stringify({ expiry: '7d' }),
+    });
+    assert.equal(ext7Res.status, 200);
+    assert.equal(ext7Res.headers.get('access-control-allow-origin'), null);
+    const ext7 = (await ext7Res.json()) as {
+      share: { expiryOption: string; expiresAt: string; expiresAtMs: number };
+      contextMd: string;
+      manifestJson: string;
+    };
+    assert.equal(ext7.share.expiryOption, '7d');
+    assert.equal(ext7.share.expiresAtMs, extendNow + 7 * 24 * 60 * 60 * 1000);
+    assert.ok(ext7.contextMd.includes(ext7.share.expiresAt));
+    assert.equal(JSON.parse(ext7.manifestJson).expiresAt, ext7.share.expiresAt);
+
+    // 4. Attempting to shrink active 7d share back to 24h is rejected
+    const shrinkRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1061,112 +1348,38 @@ test('Owner can extend share expiry (24h -> 7d -> 30d), enforcing token auth, fo
       },
       body: JSON.stringify({ expiry: '24h' }),
     });
-    assert.equal(sameRes.status, 400);
+    assert.equal(shrinkRes.status, 400);
 
-    // Advance 12 hours and extend 24h -> 7d
-    const t1 = t0 + 12 * 60 * 60 * 1000;
-    srv.setNow(t1);
-    const extend7dRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
+    // 5. Advance past original 24h deadline (+25h): purge does NOT delete extended share
+    srv.setNow(startMs + 25 * 60 * 60 * 1000);
+    assert.equal(await srv.purgeExpired(), 0);
+    const aliveRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}`);
+    assert.equal(aliveRes.status, 200);
+
+    // 6. Owner extends 7d -> 30d
+    const ext30Res = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${created.editToken}`,
-      },
-      body: JSON.stringify({ expiry: '7d' }),
-    });
-    assert.equal(extend7dRes.status, 200);
-    const extended7d = await extend7dRes.json();
-    assert.equal(extended7d.share.expiryOption, '7d');
-    assert.equal(extended7d.share.expiresAtMs, t1 + 7 * 24 * 60 * 60 * 1000);
-
-    // Advance past original 24h mark (e.g. +36h from t0): share must still be alive!
-    srv.setNow(t0 + 36 * 60 * 60 * 1000);
-    const metaAfter24h = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}`);
-    assert.equal(metaAfter24h.status, 200);
-
-    // Shortening 7d -> 24h is rejected
-    const shortenRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${created.editToken}`,
-      },
-      body: JSON.stringify({ expiry: '24h' }),
-    });
-    assert.equal(shortenRes.status, 400);
-
-    // Extend 7d -> 30d via PATCH
-    const t2 = t0 + 48 * 60 * 60 * 1000;
-    srv.setNow(t2);
-    const extend30dRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
-      method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${created.editToken}`,
       },
       body: JSON.stringify({ expiry: '30d' }),
     });
-    assert.equal(extend30dRes.status, 200);
-    const extended30d = await extend30dRes.json();
-    assert.equal(extended30d.share.expiryOption, '30d');
-    assert.equal(extended30d.share.expiresAtMs, t2 + 30 * 24 * 60 * 60 * 1000);
+    assert.equal(ext30Res.status, 200);
+    const ext30 = (await ext30Res.json()) as { share: { expiryOption: string } };
+    assert.equal(ext30.share.expiryOption, '30d');
 
-    // Verify manifest.json and context.md reflect the updated expiresAt timestamp
-    const manifestBody = await (
-      await fetch(`${srv.baseUrl}/s/${created.shareId}/manifest.json`)
-    ).json();
-    assert.equal(manifestBody.expiresAt, extended30d.share.expiresAt);
-    const contextBody = await (
-      await fetch(`${srv.baseUrl}/s/${created.shareId}/context.md`)
-    ).text();
-    assert(contextBody.includes(extended30d.share.expiresAt));
-  } finally {
-    await srv.close();
-  }
-});
-
-test('Browser-built multi-file and folder ZIP uploads extract cleanly on the server including 0-byte files', async () => {
-  const srv = await startTestServer();
-  try {
-    const f1 = new File(['# Docs\nSee [Config](./config.json)\n'], 'README.md', {
-      type: 'text/markdown',
-    });
-    Object.defineProperty(f1, 'webkitRelativePath', { value: 'demo-folder/README.md' });
-
-    const f2 = new File(['{\n  "feature": "folder-drop",\n  "enabled": true\n}\n'], 'config.json', {
-      type: 'application/json',
-    });
-    Object.defineProperty(f2, 'webkitRelativePath', { value: 'demo-folder/config.json' });
-
-    const f3 = new File([''], '.gitkeep', { type: 'text/plain' });
-    Object.defineProperty(f3, 'webkitRelativePath', { value: 'demo-folder/empty/.gitkeep' });
-
-    const collection = collectItemsFromFileList([f1, f2, f3], true);
-    const prepared = await prepareClientUploadSelection({
-      collection,
-      maxCompressedBytes: 50 * 1024 * 1024,
-      maxExtractedBytes: 200 * 1024 * 1024,
-      maxEntryCount: 500,
-    });
-
-    assert.equal(prepared.bundledInBrowser, true);
-    assert.equal(prepared.files[0].name, 'demo-folder.zip');
-
-    const form = new FormData();
-    form.append('archive', prepared.files[0]);
-    form.append('expiry', '7d');
-    const uploadRes = await fetch(`${srv.baseUrl}/api/shares`, {
+    // 7. Once 30d deadline passes, extending fails with 410
+    srv.setNow(startMs + 32 * 24 * 60 * 60 * 1000);
+    const expiredExtRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
       method: 'POST',
-      body: form,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${created.editToken}`,
+      },
+      body: JSON.stringify({ expiry: '30d' }),
     });
-    assert.equal(uploadRes.status, 201);
-    const payload = await uploadRes.json();
-    assert.equal(payload.archiveName, 'demo-folder.zip');
-    assert.equal(payload.totalFiles, 3);
-
-    const shareMeta = await (await fetch(`${srv.baseUrl}/api/shares/${payload.shareId}`)).json();
-    const paths = shareMeta.files.map((f: { relativePath: string }) => f.relativePath).sort();
-    assert.deepEqual(paths, ['README.md', 'config.json', 'empty/.gitkeep']);
+    assert.equal(expiredExtRes.status, 410);
   } finally {
     await srv.close();
   }

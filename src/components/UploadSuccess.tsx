@@ -8,6 +8,7 @@ import {
   Download,
   ExternalLink,
   FileImage,
+  Lock,
   Pencil,
   QrCode,
   ScanLine,
@@ -291,6 +292,18 @@ export const UploadSuccess: React.FC<UploadSuccessProps> = ({
                       <span>{result.contextOmittedCount} omitted</span>
                     </>
                   )}
+                  {result.isPasswordProtected && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        data-testid="upload-success-password-badge"
+                        className="inline-flex items-center gap-1 font-sans font-semibold text-[var(--blue-text)]"
+                      >
+                        <Lock className="h-3 w-3" aria-hidden="true" />
+                        <span>Password protected</span>
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -336,6 +349,22 @@ export const UploadSuccess: React.FC<UploadSuccessProps> = ({
               )}
             </div>
           </div>
+
+          {result.isPasswordProtected && (
+            <div className="flex items-start gap-2.5 rounded-[10px] border border-[var(--blue-border)] bg-[var(--tint)] px-4 py-3 text-xs text-[var(--ink)]">
+              <Lock
+                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--blue-text)]"
+                aria-hidden="true"
+              />
+              <div>
+                <span className="font-semibold">Password protection active.</span>{' '}
+                <span className="text-[var(--secondary)]">
+                  Anyone opening the share link or API endpoints will be required to enter the
+                  password you set. ZipLink does not store or display the password again.
+                </span>
+              </div>
+            </div>
+          )}
 
           {result.sensitiveWarnings.length > 0 && (
             <div className="flex items-start gap-2.5 rounded-[10px] border border-[color-mix(in_srgb,var(--amber)_35%,var(--line))] bg-[var(--amber-soft)] px-4 py-3 text-xs text-[var(--ink)]">

@@ -678,10 +678,73 @@
 
 .upload-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px 14px;
   margin-top: 17px;
+}
+
+.password-control {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  flex: 1 1 180px;
+  min-width: 165px;
+}
+
+.password-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 37px;
+  padding: 0 8px 0 10px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  box-shadow: 0 1px 2px rgba(21, 34, 64, 0.02);
+  color: var(--secondary);
+}
+
+.password-input-wrap:hover {
+  border-color: #a7b5cd;
+}
+
+.password-input-wrap:focus-within {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 18%, transparent);
+}
+
+.password-input-wrap input {
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  border: 0;
+  outline: none;
+  font-size: 12.5px;
+  color: var(--ink);
+  padding: 6px 0;
+}
+
+.password-input-wrap input::placeholder {
+  color: var(--muted);
+}
+
+.password-toggle-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.password-toggle-btn:hover {
+  background: var(--soft);
+  color: var(--ink);
 }
 
 .expiry-control {

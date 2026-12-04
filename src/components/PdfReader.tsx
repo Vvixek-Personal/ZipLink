@@ -53,6 +53,7 @@ interface PdfReaderProps {
   shareId: string;
   file: ShareFileEntry;
   effectiveTheme: 'light' | 'dark';
+  shareAccessToken?: string;
 }
 
 type ReaderTab = 'document' | 'extracted' | 'images' | 'ocr';
@@ -151,7 +152,7 @@ function highlightTextLayerSpans(
   }
 }
 
-export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
+export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file, shareAccessToken }) => {
   const [activeTab, setActiveTab] = useState<ReaderTab>('document');
 
   // Download & PDF document loading state
@@ -310,9 +311,13 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
 
     const fetchPdf = async () => {
       try {
+        const headers: Record<string, string> = {};
+        if (shareAccessToken) {
+          headers['X-Share-Token'] = shareAccessToken;
+        }
         const res = await fetch(
           `/api/shares/${encodeURIComponent(shareId)}/files/${encodeURIComponent(file.id)}`,
-          { signal: controller.signal },
+          { headers, signal: controller.signal },
         );
         if (!res.ok) {
           throw new Error(`Server returned ${res.status} when loading PDF.`);
@@ -367,7 +372,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({ shareId, file }) => {
       activePdfDocRef.current = null;
       loadingTaskRef.current = null;
     };
-  }, [shareId, file.id, file.sizeBytes, openPdfFromBytes]);
+  }, [shareId, file.id, file.sizeBytes, shareAccessToken, openPdfFromBytes]);
 
   // Measure container width/height for Fit Width & Fit Page modes
   useEffect(() => {

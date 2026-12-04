@@ -1,5 +1,6 @@
 import type { SensitiveFileWarning, ShareFileEntry } from './types.ts';
 import { formatBytes, getLowerExtension } from './zipSecurity.ts';
+import { estimateTokensFromBytes, estimateTokensFromText } from './contextTokens.ts';
 
 export interface TextFileContentInput {
   file: ShareFileEntry;
@@ -11,6 +12,7 @@ export interface ContextBuildResult {
   updatedFiles: ShareFileEntry[];
   includedCount: number;
   omittedCount: number;
+  totalTokens: number;
 }
 
 function getFenceForContent(content: string): string {
@@ -75,8 +77,17 @@ export function buildContextMarkdown(params: {
   expiresAt: string;
   entries: TextFileContentInput[];
   maxContextBytes: number;
+  selectedFileIds?: Set<string>;
 }): ContextBuildResult {
-  const { shareId, archiveName, createdAt, expiresAt, entries, maxContextBytes } = params;
+  const {
+    shareId,
+    archiveName,
+    createdAt,
+    expiresAt,
+    entries,
+    maxContextBytes,
+    selectedFileIds,
+  } = params;
 
   const sorted = [...entries].sort((a, b) =>
     a.file.relativePath.localeCompare(b.file.relativePath, 'en'),
@@ -88,6 +99,7 @@ export function buildContextMarkdown(params: {
   const updatedFiles: ShareFileEntry[] = [];
   const includedSections: string[] = [];
   const omittedEntries: Array<{ path: string; sizeBytes: number; reason: string }> = [];
+  let totalTokens = 0;
 
   // Reserve room for header, tree, and omitted list
   const treeLines = sorted.map(
@@ -120,10 +132,44 @@ export function buildContextMarkdown(params: {
   let usedBytes = byteLength(headerBase);
 
   for (const item of sorted) {
-    const fileCopy: ShareFileEntry = { ...item.file };
-    if (!fileCopy.isText || item.textContent === null) {
+    const fileTokens = !item.file.isText
+      ? 0
+      : item.textContent !== null
+        ? estimateTokensFromText(item.textContent)
+        : estimateTokensFromBytes(item.file.sizeBytes);
+
+    const fileCopy: ShareFileEntry = {
+      ...item.file,
+      approxTokens: fileTokens,
+    };
+
+    if (!fileCopy.isText) {
       fileCopy.includedInContextMd = false;
       fileCopy.omissionReason = fileCopy.omissionReason ?? 'binary or non-UTF-8 file';
+      omittedEntries.push({
+        path: fileCopy.relativePath,
+        sizeBytes: fileCopy.sizeBytes,
+        reason: fileCopy.omissionReason,
+      });
+      updatedFiles.push(fileCopy);
+      continue;
+    }
+
+    if (selectedFileIds && !selectedFileIds.has(fileCopy.id)) {
+      fileCopy.includedInContextMd = false;
+      fileCopy.omissionReason = 'excluded by selection';
+      omittedEntries.push({
+        path: fileCopy.relativePath,
+        sizeBytes: fileCopy.sizeBytes,
+        reason: fileCopy.omissionReason,
+      });
+      updatedFiles.push(fileCopy);
+      continue;
+    }
+
+    if (item.textContent === null) {
+      fileCopy.includedInContextMd = false;
+      fileCopy.omissionReason = fileCopy.omissionReason ?? 'text preview unavailable';
       omittedEntries.push({
         path: fileCopy.relativePath,
         sizeBytes: fileCopy.sizeBytes,
@@ -161,6 +207,7 @@ export function buildContextMarkdown(params: {
     }
 
     usedBytes += sectionBytes;
+    totalTokens += fileTokens;
     fileCopy.includedInContextMd = true;
     fileCopy.omissionReason = null;
     includedSections.push(section);
@@ -181,7 +228,7 @@ export function buildContextMarkdown(params: {
 
   const includedBlock =
     includedSections.length === 0
-      ? `_No readable UTF-8 text files fit within the context.md limits._\n\n`
+      ? `_No readable UTF-8 text files matched the current selection or limits._\n\n`
       : includedSections.join('\n');
 
   const contextMd = `${headerBase}${includedBlock}${omittedBlock}`;
@@ -191,6 +238,7 @@ export function buildContextMarkdown(params: {
     updatedFiles,
     includedCount: includedSections.length,
     omittedCount: omittedEntries.length,
+    totalTokens,
   };
 }
 

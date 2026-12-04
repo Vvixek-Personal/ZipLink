@@ -15,13 +15,22 @@ import {
   FileText,
   Folder,
   PanelLeftClose,
+  Scissors,
   Search,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { ShareFileEntry } from '../shared/types.ts';
 import { formatBytes } from '../shared/zipSecurity.ts';
 import { isPdfFilename } from '../shared/pdfUtils.ts';
+import {
+  CONTEXT_BUDGET_PRESETS,
+  countTrimmableSelected,
+  formatTokenCount,
+  getFileApproxTokens,
+  summarizeTokenBudget,
+} from '../shared/contextTokens.ts';
 import {
   buildFileTree,
   collectAllFolderPaths,
@@ -42,6 +51,15 @@ interface FileTreeProps {
   onSelectManifest: () => void;
   onSelectFile: (file: ShareFileEntry) => void;
   onDownloadFile: (file: ShareFileEntry) => void;
+  onOpenContentSearch: () => void;
+  selectedContextFileIds: Set<string>;
+  onToggleContextFile: (fileId: string) => void;
+  onSelectAllContextFiles: () => void;
+  onClearAllContextFiles: () => void;
+  onSmartTrim: () => void;
+  budgetTokens: number;
+  onBudgetChange: (tokens: number) => void;
+  smartTrimNote?: string | null;
 }
 
 export const FileTree: React.FC<FileTreeProps> = ({
@@ -55,6 +73,15 @@ export const FileTree: React.FC<FileTreeProps> = ({
   onSelectManifest,
   onSelectFile,
   onDownloadFile,
+  onOpenContentSearch,
+  selectedContextFileIds,
+  onToggleContextFile,
+  onSelectAllContextFiles,
+  onClearAllContextFiles,
+  onSmartTrim,
+  budgetTokens,
+  onBudgetChange,
+  smartTrimNote,
 }) => {
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<FileTypeFilter>('all');
@@ -102,6 +129,21 @@ export const FileTree: React.FC<FileTreeProps> = ({
   const filteredBytes = useMemo(
     () => filteredFiles.reduce((sum, f) => sum + f.sizeBytes, 0),
     [filteredFiles],
+  );
+
+  const budgetSummary = useMemo(
+    () =>
+      summarizeTokenBudget({
+        files,
+        selectedIds: selectedContextFileIds,
+        budgetTokens,
+      }),
+    [files, selectedContextFileIds, budgetTokens],
+  );
+
+  const trimmable = useMemo(
+    () => countTrimmableSelected(files, selectedContextFileIds),
+    [files, selectedContextFileIds],
   );
 
   const isWide = sidebarWidth >= 400;
@@ -211,6 +253,8 @@ export const FileTree: React.FC<FileTreeProps> = ({
     const isDirty = dirtyFileId === node.entry.id;
     const isPdf = isPdfFilename(node.entry.relativePath);
     const isPathCopied = copiedPathId === node.entry.id;
+    const isIncludedInContext = node.entry.isText && selectedContextFileIds.has(node.entry.id);
+    const approxTokens = getFileApproxTokens(node.entry);
 
     return (
       <li key={`file:${node.entry.id}`}>
@@ -221,24 +265,45 @@ export const FileTree: React.FC<FileTreeProps> = ({
               : 'text-[var(--muted)] hover:bg-[color-mix(in_srgb,var(--line)_45%,transparent)] hover:text-[var(--ink)]'
           }`}
         >
+          <label
+            style={{ paddingLeft: `${paddingLeft}px` }}
+            className="flex shrink-0 cursor-pointer items-center py-1.5 pr-1"
+            onClick={(e) => e.stopPropagation()}
+            title={
+              node.entry.isText
+                ? isIncludedInContext
+                  ? `Included in context.md (~${formatTokenCount(approxTokens)} tokens)`
+                  : `Excluded from context.md (~${formatTokenCount(approxTokens)} tokens)`
+                : 'Binary files are omitted from context.md'
+            }
+          >
+            <input
+              type="checkbox"
+              checked={isIncludedInContext}
+              disabled={!node.entry.isText}
+              onChange={() => onToggleContextFile(node.entry.id)}
+              aria-label={`Include ${node.entry.relativePath} in context.md`}
+              data-testid={`context-checkbox-${node.entry.id}`}
+              className="h-3.5 w-3.5 rounded border-[var(--line-strong)] accent-[var(--blue)] disabled:cursor-not-allowed disabled:opacity-35"
+            />
+          </label>
           <button
             type="button"
             onClick={() => onSelectFile(node.entry)}
             aria-current={isSelected ? 'true' : undefined}
             aria-label={isPdf ? `Open PDF ${node.name}` : undefined}
             title={node.entry.relativePath}
-            style={{ paddingLeft: `${paddingLeft + 14}px` }}
-            className={`flex min-w-0 flex-1 items-center justify-between gap-2 py-1.5 text-left text-xs focus-visible:outline-2 focus-visible:outline-[var(--green)] ${
+            className={`flex min-w-0 flex-1 items-center justify-between gap-2 py-1.5 pl-1 text-left text-xs focus-visible:outline-2 focus-visible:outline-[var(--green)] ${
               isSelected || isPathCopied
                 ? 'pr-1'
                 : 'pr-2.5 group-hover:pr-1 group-focus-within:pr-1'
             } ${isSelected ? 'font-semibold' : ''}`}
           >
-            <span className="flex min-w-0 items-center gap-2">
+            <span className="flex min-w-0 items-center gap-1.5">
               {renderFileIcon(node.entry)}
               <span className="truncate">{node.name}</span>
             </span>
-            <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums">
+            <span className="flex shrink-0 items-center gap-1.5 font-mono text-[10.5px] tabular-nums">
               {isPdf ? (
                 <span className="font-sans text-[11px] font-semibold text-[var(--danger)] whitespace-nowrap">
                   Open PDF
@@ -258,6 +323,17 @@ export const FileTree: React.FC<FileTreeProps> = ({
                   Edited
                 </span>
               ) : null}
+              {node.entry.isText && (
+                <span
+                  data-testid="file-token-count"
+                  className={`whitespace-nowrap ${
+                    isIncludedInContext ? 'text-[var(--secondary)]' : 'line-through opacity-55'
+                  }`}
+                  title={`Approx. ${approxTokens.toLocaleString()} tokens`}
+                >
+                  ~{formatTokenCount(approxTokens)} tok
+                </span>
+              )}
               <span className="text-[var(--muted)]">{formatBytes(node.entry.sizeBytes)}</span>
             </span>
           </button>
@@ -401,6 +477,23 @@ export const FileTree: React.FC<FileTreeProps> = ({
           </button>
         </div>
 
+        {hasTextFiles && (
+          <button
+            type="button"
+            onClick={onOpenContentSearch}
+            data-testid="open-content-search-btn"
+            className="flex h-9 w-full items-center justify-between gap-2 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-2.5 text-xs text-[var(--secondary)] transition-colors hover:border-[var(--blue)] hover:text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--green)]"
+          >
+            <span className="flex items-center gap-2 truncate">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--blue-text)]" aria-hidden="true" />
+              <span className="truncate font-medium">Search inside files</span>
+            </span>
+            <kbd className="shrink-0 rounded-[5px] border border-[var(--line)] bg-[var(--soft)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted)]">
+              Ctrl+K
+            </kbd>
+          </button>
+        )}
+
         <label htmlFor="file-tree-filter" className="sr-only">
           Filter files by path
         </label>
@@ -411,7 +504,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Find a file"
+            placeholder="Filter by filename"
             className="min-w-0 flex-1 bg-transparent pl-2 pr-6 text-xs text-[var(--ink)] placeholder:text-[var(--muted)] outline-none"
           />
           {query.length > 0 && (
@@ -504,6 +597,115 @@ export const FileTree: React.FC<FileTreeProps> = ({
             <span>{sortMode === 'name' ? 'Name' : 'Size'}</span>
           </button>
         </div>
+
+        {hasTextFiles && (
+          <div
+            data-testid="token-budget-panel"
+            className="rounded-[9px] border border-[var(--line)] bg-[var(--surface)] p-2.5 space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-semibold text-[var(--ink)] truncate">Context budget</span>
+                <select
+                  aria-label="Context token budget"
+                  data-testid="token-budget-select"
+                  value={budgetTokens}
+                  onChange={(e) => onBudgetChange(Number(e.target.value))}
+                  className="rounded-[6px] border border-[var(--line)] bg-[var(--soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--ink)] outline-none focus:border-[var(--blue)]"
+                >
+                  {CONTEXT_BUDGET_PRESETS.map((preset) => (
+                    <option key={preset.id} value={preset.tokens}>
+                      {preset.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <span
+                data-testid="token-budget-readout"
+                className={`font-mono text-[10.5px] font-semibold tabular-nums whitespace-nowrap ${
+                  budgetSummary.isOverBudget
+                    ? 'text-[var(--danger)]'
+                    : budgetSummary.isNearLimit
+                      ? 'text-[var(--amber)]'
+                      : 'text-[var(--ink)]'
+                }`}
+              >
+                {formatTokenCount(budgetSummary.selectedTokens)} /{' '}
+                {formatTokenCount(budgetSummary.budgetTokens)} tok
+              </span>
+            </div>
+
+            <div
+              role="progressbar"
+              aria-label="Selected context.md token usage"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.min(100, budgetSummary.percentUsed)}
+              className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--soft)]"
+            >
+              <div
+                className={`h-full rounded-full transition-[width,background-color] duration-200 ${
+                  budgetSummary.isOverBudget
+                    ? 'bg-[var(--danger)]'
+                    : budgetSummary.isNearLimit
+                      ? 'bg-[var(--amber)]'
+                      : 'bg-[var(--blue)]'
+                }`}
+                style={{ width: `${Math.min(100, Math.max(budgetSummary.selectedTokens > 0 ? 2 : 0, budgetSummary.percentUsed))}%` }}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10.5px]">
+              <span className="font-mono tabular-nums text-[var(--muted)]">
+                {budgetSummary.selectedFileCount}/{budgetSummary.totalTextFileCount} files
+                {budgetSummary.isOverBudget ? (
+                  <span className="font-semibold text-[var(--danger)]">
+                    {' '}
+                    · Over by {formatTokenCount(budgetSummary.overByTokens)}
+                  </span>
+                ) : (
+                  <span> · {budgetSummary.percentUsed}%</span>
+                )}
+              </span>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={onSmartTrim}
+                  disabled={trimmable.count === 0}
+                  data-testid="smart-trim-btn"
+                  title="Auto-exclude node_modules, lockfiles, and binaries from context.md"
+                  className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--blue-border)] bg-[var(--tint)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--blue-text)] transition-colors hover:border-[var(--blue)] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Scissors className="h-3 w-3" aria-hidden="true" />
+                  <span>{trimmable.count > 0 ? 'Smart trim' : 'Trimmed'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={
+                    budgetSummary.selectedFileCount === budgetSummary.totalTextFileCount
+                      ? onClearAllContextFiles
+                      : onSelectAllContextFiles
+                  }
+                  className="rounded-[6px] border border-[var(--line)] bg-[var(--soft)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--secondary)] hover:text-[var(--ink)]"
+                >
+                  {budgetSummary.selectedFileCount === budgetSummary.totalTextFileCount
+                    ? 'None'
+                    : 'All'}
+                </button>
+              </div>
+            </div>
+
+            {smartTrimNote && (
+              <div
+                data-testid="smart-trim-status"
+                className="font-mono text-[10px] text-[var(--blue-text)]"
+              >
+                {smartTrimNote}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Tree rows */}

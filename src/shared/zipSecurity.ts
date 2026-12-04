@@ -423,6 +423,35 @@ export function isValidExpiryOption(value: unknown): value is ExpiryOption {
   return value === '24h' || value === '7d' || value === '30d';
 }
 
+export function computeExtendedExpiry(params: {
+  currentExpiresAtMs: number;
+  currentOption: ExpiryOption;
+  targetOption: ExpiryOption;
+  nowMs?: number;
+}): {
+  expiresAtMs: number;
+  expiresAt: string;
+  expiryOption: ExpiryOption;
+  extended: boolean;
+} {
+  const { currentExpiresAtMs, currentOption, targetOption, nowMs = Date.now() } = params;
+  const candidate = resolveExpiryTimestamp(targetOption, nowMs);
+  if (candidate.expiresAtMs > currentExpiresAtMs) {
+    return {
+      expiresAtMs: candidate.expiresAtMs,
+      expiresAt: candidate.expiresAt,
+      expiryOption: targetOption,
+      extended: true,
+    };
+  }
+  return {
+    expiresAtMs: currentExpiresAtMs,
+    expiresAt: new Date(currentExpiresAtMs).toISOString(),
+    expiryOption: currentOption,
+    extended: false,
+  };
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
   if (bytes < 1024) return `${bytes} B`;

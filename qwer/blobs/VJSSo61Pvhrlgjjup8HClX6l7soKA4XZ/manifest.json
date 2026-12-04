@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 2,
+  "generatedOutputNote": "Generated automatically by ZipLink from the current saved files in this share.",
+  "shareId": "VJSSo61Pvhrlgjjup8HClX6l7soKA4XZ",
+  "archiveName": "archive-locked.zip",
+  "createdAt": "2026-12-03T17:42:16.310Z",
+  "expiresAt": "2026-12-10T17:42:16.310Z",
+  "totalFiles": 1,
+  "totalExtractedBytes": 45,
+  "contextIncludedCount": 1,
+  "contextOmittedCount": 0,
+  "sensitiveFilenameWarnings": [],
+  "files": [
+    {
+      "id": "728ef4b7-6fa6-4a47-ba5f-1d9625820341",
+      "relativePath": "secret/notes.txt",
+      "sizeBytes": 45,
+      "sha256": "51329728fb8e692e42277e51b7c96b0d9c8d328875b67bb3f9f4ab3eb2799409",
+      "originalSizeBytes": 45,
+      "originalSha256": "51329728fb8e692e42277e51b7c96b0d9c8d328875b67bb3f9f4ab3eb2799409",
+      "version": 1,
+      "isEdited": false,
+      "lastModifiedAt": null,
+      "isText": true,
+      "isActiveContent": false,
+      "includedInContextMd": true,
+      "omissionReason": null
+    }
+  ]
+}

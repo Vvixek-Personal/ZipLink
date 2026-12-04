@@ -2,6 +2,8 @@ import LoadingState from './LoadingState.tsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
+  Braces,
   CalendarPlus,
   Check,
   ChevronLeft,
@@ -11,6 +13,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  EyeOff,
   FileWarning,
   FolderTree,
   GitCompare,
@@ -23,12 +26,20 @@ import {
   Redo2,
   RotateCcw,
   Save,
+  Search,
   Share2,
   ShieldCheck,
   Undo2,
   WrapText,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import type { ContentSearchMatch } from '../shared/contentSearch.ts';
+import {
+  applySmartTrimSelection,
+  DEFAULT_CONTEXT_BUDGET_TOKENS,
+  formatTokenCount,
+  getInitialContextSelectionIds,
+} from '../shared/contextTokens.ts';
 import type {
   ExpiryOption,
   ExtendExpiryResponse,
@@ -38,14 +49,13 @@ import type {
   PublicShareMetadata,
   SaveFileResponse,
   ShareFileEntry,
+  ShareLockedPayload,
 } from '../shared/types.ts';
 import { formatBytes } from '../shared/zipSecurity.ts';
-import { getExtendableExpiryOptions, getExpiryLabel } from '../shared/expiryTimer.ts';
 import { isPdfFilename } from '../shared/pdfUtils.ts';
 import { detectLanguageFromPath } from '../shared/language.ts';
 import {
   clampSidebarWidth,
-  formatUtcDate,
   SIDEBAR_WIDTH_DEFAULT,
   SIDEBAR_WIDTH_MAX,
   SIDEBAR_WIDTH_MIN,
@@ -54,6 +64,7 @@ import {
 import { detectShareKind, SAFE_RASTER_IMAGE_EXT } from '../utils/qrShare.ts';
 import { FileTree } from './FileTree.tsx';
 import { CodeEditor, type CodeEditorHandle } from './CodeEditor.tsx';
+import { ContentSearchModal } from './ContentSearchModal.tsx';
 import { DiffViewer } from './DiffViewer.tsx';
 import { ModalDialog } from './ConfirmModal.tsx';
 import { PdfReader } from './PdfReader.tsx';
@@ -80,10 +91,19 @@ type SelectedView =
 type FilePaneMode = 'preview' | 'source' | 'edit' | 'diff';
 type DiffTarget = 'draft-vs-saved' | 'saved-vs-original' | 'draft-vs-conflict';
 
+function isMarkdownLanguage(langId: string | null | undefined): boolean {
+  return langId === 'markdown';
+}
+
+function isJsonLanguage(langId: string | null | undefined): boolean {
+  return langId === 'json';
+}
+
 type PendingAction =
   | { type: 'selectContext' }
   | { type: 'selectManifest' }
   | { type: 'selectFile'; file: ShareFileEntry }
+  | { type: 'jumpToMatch'; file: ShareFileEntry; line: number; token: number }
   | { type: 'openGallery' }
   | { type: 'downloadZip' }
   | { type: 'downloadFile'; file: ShareFileEntry };
@@ -121,6 +141,64 @@ function triggerUrlDownload(url: string) {
   document.body.removeChild(a);
 }
 
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.rel = 'noopener noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+const ProtectedShareImage: React.FC<{
+  src: string;
+  alt: string;
+  accessToken: string;
+  className?: string;
+  loading?: 'lazy' | 'eager';
+}> = ({ src, alt, accessToken, className, loading }) => {
+  const [objectUrl, setObjectUrl] = useState<string>('');
+
+  useEffect(() => {
+    if (!accessToken) {
+      setObjectUrl('');
+      return;
+    }
+    let revoked = false;
+    let activeUrl = '';
+    const controller = new AbortController();
+
+    fetch(src, {
+      headers: { 'X-Share-Token': accessToken },
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.blob() : null))
+      .then((blob) => {
+        if (!blob || revoked) return;
+        activeUrl = URL.createObjectURL(blob);
+        setObjectUrl(activeUrl);
+      })
+      .catch(() => {
+        // Ignore aborted or failed image fetch
+      });
+
+    return () => {
+      revoked = true;
+      controller.abort();
+      if (activeUrl) URL.revokeObjectURL(activeUrl);
+    };
+  }, [src, accessToken]);
+
+  if (accessToken && !objectUrl) {
+    return <div className={`${className ?? ''} bg-[var(--soft)]`} aria-label={alt} />;
+  }
+
+  return <img src={accessToken ? objectUrl : src} alt={alt} className={className} loading={loading} />;
+};
+
 export const ShareView: React.FC<ShareViewProps> = ({
   shareId,
   initialEditToken = '',
@@ -133,6 +211,14 @@ export const ShareView: React.FC<ShareViewProps> = ({
   const [share, setShare] = useState<PublicShareMetadata | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<{ status: number; message: string } | null>(null);
+
+  // Password-protected share state (kept strictly in React memory, never localStorage)
+  const [shareAccessToken, setShareAccessToken] = useState<string>('');
+  const [lockedShare, setLockedShare] = useState<ShareLockedPayload | null>(null);
+  const [unlockSharePassword, setUnlockSharePassword] = useState<string>('');
+  const [showUnlockSharePassword, setShowUnlockSharePassword] = useState<boolean>(false);
+  const [unlockShareError, setUnlockShareError] = useState<string | null>(null);
+  const [unlockingShare, setUnlockingShare] = useState<boolean>(false);
 
   const handleShareExpired = useCallback(() => {
     setLoadError({
@@ -152,16 +238,26 @@ export const ShareView: React.FC<ShareViewProps> = ({
   const [selectedView, setSelectedView] = useState<SelectedView>({ kind: 'context' });
   const [contextMd, setContextMd] = useState<string | null>(null);
   const [manifestJson, setManifestJson] = useState<string | null>(null);
-  const [contextViewMode, setContextViewMode] = useState<'preview' | 'source'>('preview');
-  const [manifestViewMode, setManifestViewMode] = useState<'preview' | 'source'>('preview');
 
-  // Extend share expiry state
-  const [extendModalOpen, setExtendModalOpen] = useState(false);
-  const [extendTargetOption, setExtendTargetOption] = useState<ExpiryOption>('7d');
-  const [extendTokenInput, setExtendTokenInput] = useState('');
-  const [extendBusy, setExtendBusy] = useState(false);
-  const [extendError, setExtendError] = useState<string | null>(null);
-  const [extendSuccessBanner, setExtendSuccessBanner] = useState<string | null>(null);
+  // Selective context.md & token budget state
+  const [selectedContextIds, setSelectedContextIds] = useState<Set<string>>(() => new Set());
+  const [isContextCustomized, setIsContextCustomized] = useState<boolean>(false);
+  const [budgetTokens, setBudgetTokens] = useState<number>(DEFAULT_CONTEXT_BUDGET_TOKENS);
+  const [smartTrimNote, setSmartTrimNote] = useState<string | null>(null);
+  const [contextBuildStats, setContextBuildStats] = useState<{
+    includedCount: number;
+    totalTokens: number;
+  } | null>(null);
+  const [updatingSelectiveContext, setUpdatingSelectiveContext] = useState<boolean>(false);
+
+  // Cross-file Ctrl+K search & jump-to-line state
+  const [contentSearchOpen, setContentSearchOpen] = useState<boolean>(false);
+  const [scrollToLineTarget, setScrollToLineTarget] = useState<{
+    fileId: string;
+    line: number;
+    token: number;
+  } | null>(null);
+  const jumpTokenRef = useRef(0);
 
   // File preview & editing state
   const [fileState, setFileState] = useState<{
@@ -185,6 +281,8 @@ export const ShareView: React.FC<ShareViewProps> = ({
   });
 
   const [paneMode, setPaneMode] = useState<FilePaneMode>('preview');
+  const [contextPaneView, setContextPaneView] = useState<'source' | 'preview'>('source');
+  const [manifestPaneView, setManifestPaneView] = useState<'tree' | 'source'>('tree');
   const [diffTarget, setDiffTarget] = useState<DiffTarget>('draft-vs-saved');
   const [wordWrap, setWordWrap] = useState<boolean>(false);
   const [docResetGen, setDocResetGen] = useState<number>(0);
@@ -200,6 +298,12 @@ export const ShareView: React.FC<ShareViewProps> = ({
   const [restoreModalOpen, setRestoreModalOpen] = useState(false);
   const [restoreLoading, setRestoreLoading] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+
+  // Owner expiry extension state
+  const [extendTarget, setExtendTarget] = useState<ExpiryOption>('7d');
+  const [extendingExpiry, setExtendingExpiry] = useState(false);
+  const [extendExpiryError, setExtendExpiryError] = useState<string | null>(null);
+  const [extendExpirySuccess, setExtendExpirySuccess] = useState<string | null>(null);
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [qrModalOpen, setQrModalOpen] = useState(false);
@@ -326,9 +430,21 @@ export const ShareView: React.FC<ShareViewProps> = ({
     }
   };
 
+  const buildShareHeaders = useCallback(
+    (extra?: Record<string, string>, overrideShareToken?: string): Record<string, string> => {
+      const headers: Record<string, string> = { ...(extra ?? {}) };
+      const token = overrideShareToken ?? shareAccessToken;
+      if (token) {
+        headers['X-Share-Token'] = token;
+      }
+      return headers;
+    },
+    [shareAccessToken],
+  );
+
   // Verify edit token against server
   const verifyEditToken = useCallback(
-    async (candidateToken: string): Promise<boolean> => {
+    async (candidateToken: string, overrideShareToken?: string): Promise<boolean> => {
       if (!candidateToken.trim()) {
         setCanEdit(false);
         return false;
@@ -336,9 +452,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
       try {
         const res = await fetch(`/api/shares/${encodeURIComponent(shareId)}/edit-auth`, {
           method: 'POST',
-          headers: {
-            Authorization: `Bearer ${candidateToken.trim()}`,
-          },
+          headers: buildShareHeaders(
+            { Authorization: `Bearer ${candidateToken.trim()}` },
+            overrideShareToken,
+          ),
         });
         if (res.ok) {
           setEditToken(candidateToken.trim());
@@ -347,6 +464,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
           return true;
         }
         const errBody = await res.json().catch(() => null);
+        if (res.status === 401 && errBody?.requiresPassword) {
+          // Share must be unlocked with share password before edit-auth can run
+          return false;
+        }
         setCanEdit(false);
         setEditAuthError(errBody?.error || 'Invalid owner edit token.');
         return false;
@@ -356,20 +477,42 @@ export const ShareView: React.FC<ShareViewProps> = ({
         return false;
       }
     },
-    [shareId],
+    [shareId, buildShareHeaders],
   );
 
   // Sync initialEditToken changes from URL hash
   useEffect(() => {
     if (initialEditToken) {
       setEditToken(initialEditToken);
-      void verifyEditToken(initialEditToken);
+      if (!lockedShare) {
+        void verifyEditToken(initialEditToken);
+      }
     } else {
       setEditToken('');
       setCanEdit(false);
       setEditAuthError(null);
     }
-  }, [initialEditToken, verifyEditToken]);
+  }, [initialEditToken, lockedShare, verifyEditToken]);
+
+  const applyLoadedShareMetadata = useCallback((data: PublicShareMetadata) => {
+    setShare(data);
+    setExtendTarget(data.expiryOption === '24h' ? '7d' : '30d');
+    setExtendExpiryError(null);
+    setExtendExpirySuccess(null);
+    setLockedShare(null);
+    setLightboxIndex(null);
+    setSelectedContextIds(getInitialContextSelectionIds(data.files));
+    setIsContextCustomized(false);
+    setSmartTrimNote(null);
+    setContextBuildStats(null);
+    const allRasterImages =
+      data.files.length > 0 &&
+      data.files.every((f) => SAFE_RASTER_IMAGE_EXT.test(f.relativePath));
+    setGalleryView(allRasterImages);
+    if (data.files.length === 1 && isPdfFilename(data.files[0].relativePath)) {
+      setSelectedView({ kind: 'file', fileId: data.files[0].id });
+    }
+  }, []);
 
   // Initial share metadata + context.md load
   useEffect(() => {
@@ -377,8 +520,19 @@ export const ShareView: React.FC<ShareViewProps> = ({
     setLoading(true);
     setLoadError(null);
     setShare(null);
+    setShareAccessToken('');
+    setLockedShare(null);
+    setUnlockSharePassword('');
+    setShowUnlockSharePassword(false);
+    setUnlockShareError(null);
     setContextMd(null);
     setManifestJson(null);
+    setSelectedContextIds(new Set());
+    setIsContextCustomized(false);
+    setSmartTrimNote(null);
+    setContextBuildStats(null);
+    setContentSearchOpen(false);
+    setScrollToLineTarget(null);
     setSelectedView({ kind: 'context' });
     setPaneMode('preview');
     setSaveStatus('idle');
@@ -390,6 +544,12 @@ export const ShareView: React.FC<ShareViewProps> = ({
         const res = await fetch(`/api/shares/${encodeURIComponent(shareId)}`);
         if (!res.ok) {
           const errBody = await res.json().catch(() => null);
+          if (res.status === 401 && errBody?.requiresPassword) {
+            if (!cancelled) {
+              setLockedShare(errBody as ShareLockedPayload);
+            }
+            return;
+          }
           if (!cancelled) {
             setLoadError({
               status: res.status,
@@ -404,15 +564,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
         }
         const data = (await res.json()) as PublicShareMetadata;
         if (!cancelled) {
-          setShare(data);
-          setLightboxIndex(null);
-          const allRasterImages =
-            data.files.length > 0 &&
-            data.files.every((f) => SAFE_RASTER_IMAGE_EXT.test(f.relativePath));
-          setGalleryView(allRasterImages);
-          if (data.files.length === 1 && isPdfFilename(data.files[0].relativePath)) {
-            setSelectedView({ kind: 'file', fileId: data.files[0].id });
-          }
+          applyLoadedShareMetadata(data);
         }
 
         const ctxRes = await fetch(`/api/shares/${encodeURIComponent(shareId)}/context.md`);
@@ -433,24 +585,129 @@ export const ShareView: React.FC<ShareViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [shareId]);
+  }, [shareId, applyLoadedShareMetadata]);
 
-  const loadContextMd = async (forceRefresh = false) => {
-    if (!forceRefresh && contextMd !== null) return;
+  const handleUnlockShareSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!unlockSharePassword || unlockingShare) return;
+    setUnlockingShare(true);
+    setUnlockShareError(null);
     try {
-      const res = await fetch(`/api/shares/${encodeURIComponent(shareId)}/context.md`);
-      if (res.ok) {
-        setContextMd(await res.text());
+      const res = await fetch(`/api/shares/${encodeURIComponent(shareId)}/unlock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: unlockSharePassword }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.unlocked) {
+        if (res.status === 410) {
+          setLockedShare(null);
+          handleShareExpired();
+          return;
+        }
+        setUnlockShareError(data?.error || 'Incorrect password. Please try again.');
+        return;
+      }
+
+      const token = typeof data.accessToken === 'string' ? data.accessToken : '';
+      setShareAccessToken(token);
+      setUnlockSharePassword('');
+      setShowUnlockSharePassword(false);
+      setUnlockShareError(null);
+      applyLoadedShareMetadata(data.share as PublicShareMetadata);
+
+      const ctxRes = await fetch(`/api/shares/${encodeURIComponent(shareId)}/context.md`, {
+        headers: buildShareHeaders(undefined, token),
+      });
+      if (ctxRes.ok) {
+        setContextMd(await ctxRes.text());
+      }
+
+      if (initialEditToken) {
+        void verifyEditToken(initialEditToken, token);
       }
     } catch {
-      // handled gracefully
+      setUnlockShareError('Failed to verify password. Please try again.');
+    } finally {
+      setUnlockingShare(false);
     }
   };
+
+  // Global Ctrl+K / Cmd+K shortcut for cross-file content search
+  useEffect(() => {
+    if (!share) return;
+    const hasText = share.files.some((f) => f.isText);
+    if (!hasText) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setContentSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [share]);
+
+  const loadContextMd = useCallback(
+    async (forceRefresh = false) => {
+      if (!forceRefresh && contextMd !== null) return;
+      try {
+        const res = await fetch(`/api/shares/${encodeURIComponent(shareId)}/context.md`, {
+          headers: buildShareHeaders(),
+        });
+        if (res.ok) {
+          setContextMd(await res.text());
+        }
+      } catch {
+        // handled gracefully
+      }
+    },
+    [contextMd, shareId, buildShareHeaders],
+  );
+
+  // Dynamically regenerate selective context.md whenever user customizes file checkboxes or smart-trims
+  useEffect(() => {
+    if (!isContextCustomized || !share) return;
+    const controller = new AbortController();
+    setUpdatingSelectiveContext(true);
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/shares/${encodeURIComponent(shareId)}/context.md`, {
+          method: 'POST',
+          headers: buildShareHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ fileIds: Array.from(selectedContextIds) }),
+          signal: controller.signal,
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data && typeof data.contextMd === 'string' && !controller.signal.aborted) {
+          setContextMd(data.contextMd);
+          setContextBuildStats({
+            includedCount: Number(data.includedCount ?? 0),
+            totalTokens: Number(data.totalTokens ?? 0),
+          });
+        }
+      } catch {
+        // Ignore aborted or transient errors
+      } finally {
+        if (!controller.signal.aborted) {
+          setUpdatingSelectiveContext(false);
+        }
+      }
+    }, 120);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isContextCustomized, selectedContextIds, share, shareId, buildShareHeaders]);
 
   const loadManifestJson = async (forceRefresh = false) => {
     if (!forceRefresh && manifestJson !== null) return;
     try {
-      const res = await fetch(`/api/shares/${encodeURIComponent(shareId)}/manifest.json`);
+      const res = await fetch(`/api/shares/${encodeURIComponent(shareId)}/manifest.json`, {
+        headers: buildShareHeaders(),
+      });
       if (res.ok) {
         setManifestJson(await res.text());
       }
@@ -477,9 +734,12 @@ export const ShareView: React.FC<ShareViewProps> = ({
     void loadManifestJson();
   };
 
-  const executeSelectFile = async (file: ShareFileEntry) => {
+  const executeSelectFile = async (
+    file: ShareFileEntry,
+    preferredMode?: FilePaneMode,
+  ) => {
     setSelectedView({ kind: 'file', fileId: file.id });
-    setPaneMode('preview');
+    setPaneMode(preferredMode ?? 'preview');
     setSaveStatus('idle');
     setSaveError(null);
     setConflictState(null);
@@ -513,6 +773,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
     try {
       const res = await fetch(
         `/api/shares/${encodeURIComponent(shareId)}/files/${encodeURIComponent(file.id)}/preview`,
+        { headers: buildShareHeaders() },
       );
       if (!res.ok) {
         const errBody = await res.json().catch(() => null);
@@ -551,6 +812,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
     try {
       const res = await fetch(
         `/api/shares/${encodeURIComponent(shareId)}/files/${encodeURIComponent(fileId)}/original`,
+        { headers: buildShareHeaders() },
       );
       if (!res.ok) return null;
       const data = (await res.json()) as FileOriginalPayload;
@@ -579,10 +841,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
           `/api/shares/${encodeURIComponent(shareId)}/files/${encodeURIComponent(activeFile.id)}`,
           {
             method: 'PUT',
-            headers: {
+            headers: buildShareHeaders({
               'Content-Type': 'application/json',
               Authorization: `Bearer ${editToken}`,
-            },
+            }),
             body: JSON.stringify({
               content: fileState.draftContent,
               expectedSha256,
@@ -618,10 +880,12 @@ export const ShareView: React.FC<ShareViewProps> = ({
         setSaveError(null);
 
         // Keep generated outputs up to date
-        setContextMd(null);
         setManifestJson(null);
-        void loadContextMd(true);
         void loadManifestJson(true);
+        if (!isContextCustomized) {
+          setContextMd(null);
+          void loadContextMd(true);
+        }
 
         return true;
       } catch (err) {
@@ -630,7 +894,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
         return false;
       }
     },
-    [canEdit, activeFile, fileState, shareId, editToken],
+    [canEdit, activeFile, fileState, shareId, editToken, buildShareHeaders, isContextCustomized, loadContextMd],
   );
 
   const handleDiscardChanges = () => {
@@ -664,10 +928,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
         `/api/shares/${encodeURIComponent(shareId)}/files/${encodeURIComponent(activeFile.id)}/restore`,
         {
           method: 'POST',
-          headers: {
+          headers: buildShareHeaders({
             'Content-Type': 'application/json',
             Authorization: `Bearer ${editToken}`,
-          },
+          }),
           body: JSON.stringify({
             expectedSha256: fileState.sha256,
             expectedVersion: fileState.version,
@@ -705,15 +969,34 @@ export const ShareView: React.FC<ShareViewProps> = ({
       setSaveStatus('saved');
       setPaneMode('preview');
 
-      setContextMd(null);
       setManifestJson(null);
-      void loadContextMd(true);
       void loadManifestJson(true);
+      if (!isContextCustomized) {
+        setContextMd(null);
+        void loadContextMd(true);
+      }
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Failed to restore original file.');
       setRestoreModalOpen(false);
     } finally {
       setRestoreLoading(false);
+    }
+  };
+
+  const downloadProtectedUrl = async (url: string, fallbackFilename: string) => {
+    if (!share?.isPasswordProtected || !shareAccessToken) {
+      triggerUrlDownload(url);
+      return;
+    }
+    try {
+      const res = await fetch(url, { headers: buildShareHeaders() });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const cd = res.headers.get('content-disposition') || '';
+      const match = cd.match(/filename="([^"]+)"/i);
+      triggerBlobDownload(blob, match?.[1] || fallbackFilename);
+    } catch {
+      // Ignore transient download errors
     }
   };
 
@@ -728,15 +1011,50 @@ export const ShareView: React.FC<ShareViewProps> = ({
       case 'selectFile':
         void executeSelectFile(action.file);
         break;
+      case 'jumpToMatch': {
+        const targetLang = detectLanguageFromPath(action.file.relativePath).id;
+        const needsSourceMode =
+          isMarkdownLanguage(targetLang) || isJsonLanguage(targetLang);
+        setScrollToLineTarget({
+          fileId: action.file.id,
+          line: action.line,
+          token: action.token,
+        });
+        if (
+          selectedView.kind === 'file' &&
+          selectedView.fileId === action.file.id &&
+          fileState.fileId === action.file.id &&
+          !fileState.loading &&
+          fileState.draftContent !== null
+        ) {
+          if (needsSourceMode) {
+            setPaneMode('source');
+          } else if (paneMode === 'diff') {
+            setPaneMode('preview');
+          }
+          scrollPreviewOnMobile();
+        } else {
+          void executeSelectFile(action.file, needsSourceMode ? 'source' : 'preview');
+        }
+        break;
+      }
       case 'openGallery':
         setGalleryView(true);
         break;
       case 'downloadZip':
-        triggerUrlDownload(`/s/${encodeURIComponent(shareId)}/download.zip`);
+        void downloadProtectedUrl(
+          `/s/${encodeURIComponent(shareId)}/download.zip`,
+          share?.archiveName
+            ? share.archiveName.toLowerCase().endsWith('.zip')
+              ? share.archiveName
+              : `${share.archiveName}.zip`
+            : 'archive.zip',
+        );
         break;
       case 'downloadFile':
-        triggerUrlDownload(
+        void downloadProtectedUrl(
           `/s/${encodeURIComponent(shareId)}/files/${encodeURIComponent(action.file.id)}`,
+          action.file.relativePath.split('/').pop() || 'file',
         );
         break;
     }
@@ -748,6 +1066,64 @@ export const ShareView: React.FC<ShareViewProps> = ({
       return;
     }
     runPendingAction(action);
+  };
+
+  const handleToggleContextFile = useCallback((fileId: string) => {
+    setSelectedContextIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(fileId)) {
+        next.delete(fileId);
+      } else {
+        next.add(fileId);
+      }
+      return next;
+    });
+    setIsContextCustomized(true);
+    setSmartTrimNote(null);
+  }, []);
+
+  const handleSelectAllContextFiles = useCallback(() => {
+    if (!share) return;
+    setSelectedContextIds(getInitialContextSelectionIds(share.files));
+    setIsContextCustomized(false);
+    setSmartTrimNote(null);
+    setContextBuildStats(null);
+    void loadContextMd(true);
+  }, [share, loadContextMd]);
+
+  const handleClearAllContextFiles = useCallback(() => {
+    setSelectedContextIds(new Set());
+    setIsContextCustomized(true);
+    setSmartTrimNote(null);
+  }, []);
+
+  const handleSmartTrim = useCallback(() => {
+    if (!share) return;
+    const trimmed = applySmartTrimSelection(share.files, selectedContextIds);
+    setSelectedContextIds(trimmed.nextSelectedIds);
+    setIsContextCustomized(true);
+    if (trimmed.removedCount > 0) {
+      setSmartTrimNote(
+        `Excluded ${trimmed.removedCount} file${trimmed.removedCount === 1 ? '' : 's'} (~${formatTokenCount(trimmed.savedTokens)} tok)`,
+      );
+    } else {
+      setSmartTrimNote('No node_modules, lockfiles, or binaries selected');
+    }
+  }, [share, selectedContextIds]);
+
+  const handleSelectSearchMatch = (match: ContentSearchMatch) => {
+    if (!share) return;
+    const targetFile = share.files.find((f) => f.id === match.fileId);
+    if (!targetFile) return;
+    setContentSearchOpen(false);
+    setGalleryView(false);
+    const token = ++jumpTokenRef.current;
+    guardedAction({
+      type: 'jumpToMatch',
+      file: targetFile,
+      line: match.lineNumber,
+      token,
+    });
   };
 
   const handleOpenDiffMode = async () => {
@@ -793,65 +1169,52 @@ export const ShareView: React.FC<ShareViewProps> = ({
     }
   };
 
-  const handleOpenExtendModal = () => {
-    const options = getExtendableExpiryOptions(share?.expiryOption);
-    if (options.length === 0) return;
-    setExtendTargetOption(options[0]);
-    setExtendError(null);
-    setExtendTokenInput('');
-    setExtendModalOpen(true);
-  };
+  const handleExtendExpiry = async (targetOption: ExpiryOption) => {
+    if (!share || !canEdit || extendingExpiry) return;
+    setExtendingExpiry(true);
+    setExtendExpiryError(null);
+    setExtendExpirySuccess(null);
 
-  const handleExtendExpirySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (extendBusy || !share) return;
-    const tokenToUse = canEdit && editToken ? editToken : extendTokenInput.trim();
-    if (!tokenToUse) {
-      setExtendError('Please enter your private owner token.');
-      return;
-    }
-
-    setExtendBusy(true);
-    setExtendError(null);
     try {
-      const res = await fetch(`/api/shares/${encodeURIComponent(shareId)}/expiry`, {
+      const res = await fetch(`/api/shares/${encodeURIComponent(share.shareId)}/expiry`, {
         method: 'POST',
-        headers: {
+        headers: buildShareHeaders({
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${tokenToUse}`,
-        },
-        body: JSON.stringify({ expiry: extendTargetOption }),
+          Authorization: `Bearer ${editToken}`,
+        }),
+        body: JSON.stringify({ expiry: targetOption }),
       });
 
       const body = await res.json().catch(() => null);
       if (!res.ok || !body?.share) {
-        throw new Error(body?.error || `Failed to extend expiry (${res.status}).`);
+        if (res.status === 410) {
+          handleShareExpired();
+          return;
+        }
+        throw new Error(body?.error || `Failed to extend share expiry (${res.status}).`);
       }
 
-      const updated = (body as ExtendExpiryResponse).share;
-      setShare(updated);
-      if (!canEdit) {
-        setEditToken(tokenToUse);
-        setCanEdit(true);
-        setEditAuthError(null);
-        window.history.replaceState(
-          null,
-          '',
-          `/s/${encodeURIComponent(shareId)}#edit=${encodeURIComponent(tokenToUse)}`,
+      const extendedPayload = body as ExtendExpiryResponse;
+      setShare(extendedPayload.share);
+      setManifestJson(extendedPayload.manifestJson);
+      if (!isContextCustomized) {
+        setContextMd(extendedPayload.contextMd);
+      }
+      setExtendTarget(extendedPayload.share.expiryOption === '7d' ? '30d' : '30d');
+      const label =
+        targetOption === '24h' ? '24 hours' : targetOption === '7d' ? '7 days' : '30 days';
+      setExtendExpirySuccess(`Extended link lifetime to ${label}`);
+      window.setTimeout(() => {
+        setExtendExpirySuccess((curr) =>
+          curr === `Extended link lifetime to ${label}` ? null : curr,
         );
-      }
-      setContextMd(null);
-      setManifestJson(null);
-      void loadContextMd(true);
-      void loadManifestJson(true);
-
-      setExtendModalOpen(false);
-      setExtendTokenInput('');
-      setExtendSuccessBanner(`Extended to ${getExpiryLabel(updated.expiryOption)}`);
+      }, 4500);
     } catch (err) {
-      setExtendError(err instanceof Error ? err.message : 'Could not extend share expiry.');
+      setExtendExpiryError(
+        err instanceof Error ? err.message : 'Failed to extend share expiration.',
+      );
     } finally {
-      setExtendBusy(false);
+      setExtendingExpiry(false);
     }
   };
 
@@ -876,6 +1239,117 @@ export const ShareView: React.FC<ShareViewProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [lightboxIndex, shareImages.length]);
+
+  if (lockedShare && !share) {
+    return (
+      <div className="mx-auto max-w-[460px] py-10 animate-ziplink-rise">
+        <section
+          aria-label="Password-protected share"
+          className="rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-7 sm:p-8 shadow-[var(--shadow)] space-y-5"
+        >
+          <div className="flex items-center gap-3">
+            <span
+              aria-hidden="true"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-[13px] border border-[var(--blue-border)] bg-[var(--tint)] text-[var(--blue-text)]"
+            >
+              <Lock className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="font-mono text-[10px] font-semibold tracking-[0.11em] text-[var(--blue-text)] uppercase">
+                Password protected
+              </p>
+              <h1 className="text-[22px] font-bold tracking-[-0.04em] text-[var(--ink)]">
+                Unlock shared archive
+              </h1>
+            </div>
+          </div>
+
+          <p className="text-xs leading-relaxed text-[var(--secondary)]">
+            This ZipLink share is protected by a password. Enter the password from the person who
+            shared it with you to view, search, and download files.
+          </p>
+
+          <ExpiryTimer
+            variant="compact"
+            expiresAt={lockedShare.expiresAt}
+            expiresAtMs={lockedShare.expiresAtMs}
+            createdAt={lockedShare.createdAt}
+            expiryOption={lockedShare.expiryOption}
+            serverNowMs={lockedShare.serverNowMs}
+            onExpired={() => {
+              setLockedShare(null);
+              handleShareExpired();
+            }}
+          />
+
+          <form onSubmit={(e) => void handleUnlockShareSubmit(e)} className="space-y-4">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="share-unlock-password-input"
+                className="block font-mono text-[10px] font-medium tracking-[0.09em] text-[var(--muted)] uppercase"
+              >
+                Share password
+              </label>
+              <div className="flex items-center gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--soft)] px-3 focus-within:border-[var(--blue)]">
+                <input
+                  id="share-unlock-password-input"
+                  type={showUnlockSharePassword ? 'text' : 'password'}
+                  autoFocus
+                  required
+                  value={unlockSharePassword}
+                  onChange={(e) => setUnlockSharePassword(e.target.value)}
+                  placeholder="Enter share password"
+                  data-testid="share-unlock-password-input"
+                  className="h-[42px] min-w-0 flex-1 bg-transparent text-sm text-[var(--ink)] placeholder:text-[var(--muted)] outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowUnlockSharePassword((prev) => !prev)}
+                  aria-label={showUnlockSharePassword ? 'Hide password' : 'Show password'}
+                  className="rounded-[6px] p-1 text-[var(--muted)] hover:text-[var(--ink)]"
+                >
+                  {showUnlockSharePassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {unlockShareError && (
+              <div
+                role="alert"
+                data-testid="share-unlock-error"
+                className="rounded-[10px] border border-[color-mix(in_srgb,var(--danger)_30%,var(--line))] bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]"
+              >
+                {unlockShareError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={onNavigateHome}
+                className="text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)]"
+              >
+                Create a new share
+              </button>
+              <button
+                type="submit"
+                disabled={unlockingShare || !unlockSharePassword}
+                data-testid="share-unlock-submit"
+                className="primary-button"
+              >
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{unlockingShare ? 'Verifying…' : 'Unlock share'}</span>
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
+    );
+  }
 
   if (loading) {
     return (
@@ -935,14 +1409,9 @@ export const ShareView: React.FC<ShareViewProps> = ({
 
   const publicShareUrl = `${window.location.origin}/s/${encodeURIComponent(share.shareId)}`;
   const activeLanguage = activeFile ? detectLanguageFromPath(activeFile.relativePath) : null;
+  const activeIsMarkdown = isMarkdownLanguage(activeLanguage?.id);
+  const activeIsJson = isJsonLanguage(activeLanguage?.id);
   const activeIsPdf = activeFile ? isPdfFilename(activeFile.relativePath) : false;
-  const isMarkdownFile = activeLanguage?.id === 'markdown';
-  const isJsonFile = activeLanguage?.id === 'json';
-  const hasRichPreview = isMarkdownFile || isJsonFile;
-  const isShowingCodeEditor = hasRichPreview
-    ? paneMode === 'source' || paneMode === 'edit'
-    : paneMode !== 'diff';
-  const extendableOptions = getExtendableExpiryOptions(share.expiryOption);
   const isOverPreviewLimit = activeFile ? activeFile.sizeBytes > maxTextPreviewBytes : false;
   const canEditActiveFile = Boolean(
     canEdit && activeFile && activeFile.isText && !isOverPreviewLimit && !fileState.error,
@@ -963,10 +1432,15 @@ export const ShareView: React.FC<ShareViewProps> = ({
     try {
       const dlUrl = `/s/${encodeURIComponent(share.shareId)}/files/${encodeURIComponent(imgEntry.id)}`;
       if (!navigator.canShare) {
-        triggerUrlDownload(dlUrl);
+        await downloadProtectedUrl(
+          dlUrl,
+          imgEntry.relativePath.split('/').pop() || 'image.png',
+        );
         return;
       }
-      const response = await fetch(imagePreviewUrl(imgEntry.id));
+      const response = await fetch(imagePreviewUrl(imgEntry.id), {
+        headers: buildShareHeaders(),
+      });
       if (!response.ok) throw new Error('Image fetch failed');
       const blob = await response.blob();
       const fileObj = new File(
@@ -1041,6 +1515,20 @@ export const ShareView: React.FC<ShareViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {share.files.some((f) => f.isText) && !isSinglePdfShare && (
+              <button
+                type="button"
+                onClick={() => setContentSearchOpen(true)}
+                data-testid="header-content-search-btn"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--line-strong)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)]"
+              >
+                <Search className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
+                <span>Search content</span>
+                <kbd className="hidden sm:inline rounded-[4px] border border-[var(--line)] bg-[var(--soft)] px-1 py-0.5 font-mono text-[10px] text-[var(--muted)]">
+                  Ctrl+K
+                </kbd>
+              </button>
+            )}
             {!canEdit && !isSinglePdfShare && !isImageOnlyShare && (
               <button
                 type="button"
@@ -1080,13 +1568,23 @@ export const ShareView: React.FC<ShareViewProps> = ({
               )}
             </button>
             {!isImageOnlyShare && (
-              <a
-                href={`/s/${encodeURIComponent(share.shareId)}/context.md?download=1`}
+              <button
+                type="button"
+                onClick={() => {
+                  if (isContextCustomized && contextMd !== null) {
+                    triggerBlobDownload(new Blob([contextMd], { type: 'text/markdown;charset=utf-8' }), 'context.md');
+                  } else {
+                    void downloadProtectedUrl(
+                      `/s/${encodeURIComponent(share.shareId)}/context.md?download=1`,
+                      'context.md',
+                    );
+                  }
+                }}
                 className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--line-strong)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)]"
               >
                 <Download className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
-                <span>Download context.md</span>
-              </a>
+                <span>{isContextCustomized ? 'Download selected context.md' : 'Download context.md'}</span>
+              </button>
             )}
             <button
               type="button"
@@ -1113,28 +1611,68 @@ export const ShareView: React.FC<ShareViewProps> = ({
           expiryOption={share.expiryOption}
           serverNowMs={share.serverNowMs}
           onExpired={handleShareExpired}
-          actionSlot={
+        />
+
+        {canEdit && (
+          <div
+            data-testid="extend-expiry-bar"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-4 py-2.5 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-2 text-[var(--secondary)]">
+              <CalendarPlus className="h-4 w-4 shrink-0 text-[var(--blue-text)]" aria-hidden="true" />
+              <span className="font-semibold text-[var(--ink)]">Owner expiry controls</span>
+              <span aria-hidden="true" className="text-[var(--muted)]">·</span>
+              <span>Extend this share link without re-uploading files.</span>
+            </div>
+
             <div className="flex flex-wrap items-center gap-2">
-              {extendSuccessBanner && (
-                <span className="inline-flex items-center gap-1 rounded-[7px] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--green)]">
-                  <Check className="h-3 w-3" aria-hidden="true" />
-                  <span>{extendSuccessBanner}</span>
+              {extendExpirySuccess && (
+                <span
+                  role="status"
+                  data-testid="extend-expiry-status"
+                  className="inline-flex items-center gap-1 font-medium text-[var(--green)]"
+                >
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{extendExpirySuccess}</span>
                 </span>
               )}
-              {extendableOptions.length > 0 && (
-                <button
-                  type="button"
-                  data-testid="extend-expiry-button"
-                  onClick={handleOpenExtendModal}
-                  className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--line-strong)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ink)] transition-colors hover:border-[var(--green)] hover:text-[var(--green)] focus-visible:outline-2 focus-visible:outline-[var(--green)]"
+              {extendExpiryError && (
+                <span
+                  role="alert"
+                  data-testid="extend-expiry-error"
+                  className="font-medium text-[var(--danger)]"
                 >
-                  <CalendarPlus className="h-3.5 w-3.5 text-[var(--green)]" aria-hidden="true" />
-                  <span>Extend expiry</span>
-                </button>
+                  {extendExpiryError}
+                </span>
               )}
+              <select
+                aria-label="Target expiration window"
+                data-testid="extend-expiry-select"
+                value={extendTarget}
+                disabled={extendingExpiry}
+                onChange={(e) => {
+                  setExtendTarget(e.target.value as ExpiryOption);
+                  setExtendExpiryError(null);
+                }}
+                className="h-[32px] rounded-[8px] border border-[var(--line)] bg-[var(--soft)] px-2.5 text-xs font-medium text-[var(--ink)] outline-none focus:border-[var(--blue)]"
+              >
+                <option value="24h">24 hours from now</option>
+                <option value="7d">7 days from now</option>
+                <option value="30d">30 days from now</option>
+              </select>
+              <button
+                type="button"
+                data-testid="extend-expiry-btn"
+                disabled={extendingExpiry}
+                onClick={() => void handleExtendExpiry(extendTarget)}
+                className="inline-flex h-[32px] items-center gap-1.5 rounded-[8px] bg-[var(--green)] px-3 text-xs font-semibold text-[var(--page)] transition-colors hover:bg-[var(--green-hover)] disabled:opacity-50 whitespace-nowrap"
+              >
+                <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{extendingExpiry ? 'Extending…' : 'Extend expiry'}</span>
+              </button>
             </div>
-          }
-        />
+          </div>
+        )}
 
         <AnimatePresence initial={false}>
           {editAuthError && !canEdit && (
@@ -1204,9 +1742,10 @@ export const ShareView: React.FC<ShareViewProps> = ({
                 onClick={() => setLightboxIndex(idx)}
                 aria-label={`View ${imgEntry.relativePath}`}
               >
-                <img
+                <ProtectedShareImage
                   src={imagePreviewUrl(imgEntry.id)}
                   alt={imgEntry.relativePath}
+                  accessToken={shareAccessToken}
                   loading={idx > 2 ? 'lazy' : 'eager'}
                 />
               </button>
@@ -1215,13 +1754,18 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   <h3>{imgEntry.relativePath}</h3>
                   <span className="image-size">{formatBytes(imgEntry.sizeBytes)}</span>
                 </div>
-                <a
-                  href={`/s/${encodeURIComponent(share.shareId)}/files/${encodeURIComponent(imgEntry.id)}`}
-                  download
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadProtectedUrl(
+                      `/s/${encodeURIComponent(share.shareId)}/files/${encodeURIComponent(imgEntry.id)}`,
+                      imgEntry.relativePath.split('/').pop() || 'image.png',
+                    )
+                  }
                   aria-label={`Download ${imgEntry.relativePath}`}
                 >
                   <Download size={16} />
-                </a>
+                </button>
               </div>
             </article>
           ))}
@@ -1259,6 +1803,15 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   onSelectManifest={() => guardedAction({ type: 'selectManifest' })}
                   onSelectFile={(f) => guardedAction({ type: 'selectFile', file: f })}
                   onDownloadFile={(f) => guardedAction({ type: 'downloadFile', file: f })}
+                  onOpenContentSearch={() => setContentSearchOpen(true)}
+                  selectedContextFileIds={selectedContextIds}
+                  onToggleContextFile={handleToggleContextFile}
+                  onSelectAllContextFiles={handleSelectAllContextFiles}
+                  onClearAllContextFiles={handleClearAllContextFiles}
+                  onSmartTrim={handleSmartTrim}
+                  budgetTokens={budgetTokens}
+                  onBudgetChange={setBudgetTokens}
+                  smartTrimNote={smartTrimNote}
                 />
               </div>
 
@@ -1318,7 +1871,22 @@ export const ShareView: React.FC<ShareViewProps> = ({
                       context.md
                     </h2>
                     <p className="text-xs text-[var(--muted)]">
-                      Generated output (read-only) · Rebuilt automatically when saved files change
+                      {isContextCustomized ? (
+                        <>
+                          Custom selection ({contextBuildStats?.includedCount ?? selectedContextIds.size}{' '}
+                          files · ~{formatTokenCount(contextBuildStats?.totalTokens ?? 0)} tokens)
+                          {updatingSelectiveContext ? ' · Updating…' : ''}{' '}
+                          <button
+                            type="button"
+                            onClick={handleSelectAllContextFiles}
+                            className="font-semibold text-[var(--blue-text)] hover:underline"
+                          >
+                            Reset to all
+                          </button>
+                        </>
+                      ) : (
+                        'Generated output (read-only) · Select files in the explorer to filter context.md'
+                      )}
                     </p>
                   </div>
                 </div>
@@ -1326,29 +1894,15 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   <div
                     role="tablist"
                     aria-label="context.md view mode"
-                    className="inline-flex items-center rounded-[10px] border border-[var(--line)] bg-[var(--soft)] p-0.5"
+                    className="inline-flex items-center rounded-[9px] border border-[var(--line)] bg-[var(--soft)] p-0.5"
                   >
                     <button
                       type="button"
                       role="tab"
-                      aria-selected={contextViewMode === 'preview'}
-                      onClick={() => setContextViewMode('preview')}
-                      className={`inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${
-                        contextViewMode === 'preview'
-                          ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
-                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                      }`}
-                    >
-                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Preview</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={contextViewMode === 'source'}
-                      onClick={() => setContextViewMode('source')}
-                      className={`inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${
-                        contextViewMode === 'source'
+                      aria-selected={contextPaneView === 'source'}
+                      onClick={() => setContextPaneView('source')}
+                      className={`inline-flex items-center gap-1.5 rounded-[7px] px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${
+                        contextPaneView === 'source'
                           ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
                           : 'text-[var(--muted)] hover:text-[var(--ink)]'
                       }`}
@@ -1356,8 +1910,22 @@ export const ShareView: React.FC<ShareViewProps> = ({
                       <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Source</span>
                     </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={contextPaneView === 'preview'}
+                      onClick={() => setContextPaneView('preview')}
+                      className={`inline-flex items-center gap-1.5 rounded-[7px] px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${
+                        contextPaneView === 'preview'
+                          ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Preview</span>
+                    </button>
                   </div>
-                  {contextViewMode === 'source' && (
+                  {contextPaneView === 'source' && (
                     <button
                       type="button"
                       aria-pressed={wordWrap}
@@ -1391,30 +1959,25 @@ export const ShareView: React.FC<ShareViewProps> = ({
                       )}
                     </button>
                   )}
-                  <a
-                    href={`/s/${encodeURIComponent(share.shareId)}/context.md`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
-                  >
-                    <span>Raw URL</span>
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  </a>
+                  {!share.isPasswordProtected && !isContextCustomized && (
+                    <a
+                      href={`/s/${encodeURIComponent(share.shareId)}/context.md`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
+                    >
+                      <span>Raw URL</span>
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
+                  )}
                 </div>
               </div>
               {contextMd === null ? (
                 <div className="p-8 text-sm text-[var(--muted)]">
                   <LoadingState label="Loading context.md" />
                 </div>
-              ) : contextViewMode === 'preview' ? (
-                <MarkdownPreview
-                  content={contextMd}
-                  filePath="context.md"
-                  shareId={share.shareId}
-                  shareFiles={share.files}
-                  onSelectShareFile={(f) => guardedAction({ type: 'selectFile', file: f })}
-                  ariaLabel="Generated context.md rendered preview"
-                />
+              ) : contextPaneView === 'preview' ? (
+                <MarkdownPreview content={contextMd} ariaLabel="Rendered context.md preview" />
               ) : (
                 <CodeEditor
                   docKey={`context:${share.shareId}:${contextMd.length}`}
@@ -1423,7 +1986,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   readOnly={true}
                   wordWrap={wordWrap}
                   effectiveTheme={effectiveTheme}
-                  ariaLabel="Generated context.md source"
+                  ariaLabel="Generated context.md preview"
                 />
               )}
             </motion.div>
@@ -1462,29 +2025,29 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   <div
                     role="tablist"
                     aria-label="manifest.json view mode"
-                    className="inline-flex items-center rounded-[10px] border border-[var(--line)] bg-[var(--soft)] p-0.5"
+                    className="inline-flex items-center rounded-[9px] border border-[var(--line)] bg-[var(--soft)] p-0.5"
                   >
                     <button
                       type="button"
                       role="tab"
-                      aria-selected={manifestViewMode === 'preview'}
-                      onClick={() => setManifestViewMode('preview')}
-                      className={`inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${
-                        manifestViewMode === 'preview'
+                      aria-selected={manifestPaneView === 'tree'}
+                      onClick={() => setManifestPaneView('tree')}
+                      className={`inline-flex items-center gap-1.5 rounded-[7px] px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${
+                        manifestPaneView === 'tree'
                           ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
                           : 'text-[var(--muted)] hover:text-[var(--ink)]'
                       }`}
                     >
-                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Preview</span>
+                      <Braces className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Tree</span>
                     </button>
                     <button
                       type="button"
                       role="tab"
-                      aria-selected={manifestViewMode === 'source'}
-                      onClick={() => setManifestViewMode('source')}
-                      className={`inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${
-                        manifestViewMode === 'source'
+                      aria-selected={manifestPaneView === 'source'}
+                      onClick={() => setManifestPaneView('source')}
+                      className={`inline-flex items-center gap-1.5 rounded-[7px] px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${
+                        manifestPaneView === 'source'
                           ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
                           : 'text-[var(--muted)] hover:text-[var(--ink)]'
                       }`}
@@ -1493,7 +2056,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                       <span>Source</span>
                     </button>
                   </div>
-                  {manifestViewMode === 'source' && (
+                  {manifestPaneView === 'source' && (
                     <button
                       type="button"
                       aria-pressed={wordWrap}
@@ -1527,24 +2090,30 @@ export const ShareView: React.FC<ShareViewProps> = ({
                       )}
                     </button>
                   )}
-                  <a
-                    href={`/s/${encodeURIComponent(share.shareId)}/manifest.json?download=1`}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void downloadProtectedUrl(
+                        `/s/${encodeURIComponent(share.shareId)}/manifest.json?download=1`,
+                        'manifest.json',
+                      )
+                    }
                     className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Download</span>
-                  </a>
+                  </button>
                 </div>
               </div>
               {manifestJson === null ? (
                 <div className="p-8 text-sm text-[var(--muted)]">
                   <LoadingState label="Loading manifest.json" />
                 </div>
-              ) : manifestViewMode === 'preview' ? (
+              ) : manifestPaneView === 'tree' ? (
                 <JsonTreeView
                   content={manifestJson}
-                  onSwitchToSource={() => setManifestViewMode('source')}
                   ariaLabel="Generated manifest.json collapsible tree"
+                  onSwitchToSource={() => setManifestPaneView('source')}
                 />
               ) : (
                 <CodeEditor
@@ -1554,7 +2123,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   readOnly={true}
                   wordWrap={wordWrap}
                   effectiveTheme={effectiveTheme}
-                  ariaLabel="Generated manifest.json source"
+                  ariaLabel="Generated manifest.json preview"
                 />
               )}
             </motion.div>
@@ -1692,11 +2261,17 @@ export const ShareView: React.FC<ShareViewProps> = ({
                               : 'text-[var(--muted)] hover:text-[var(--ink)]'
                           }`}
                         >
-                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Preview</span>
+                          {activeIsJson ? (
+                            <Braces className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : activeIsMarkdown ? (
+                            <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>{activeIsJson ? 'Tree' : 'Preview'}</span>
                         </button>
 
-                        {hasRichPreview && (
+                        {(activeIsMarkdown || activeIsJson) && (
                           <button
                             type="button"
                             role="tab"
@@ -1751,21 +2326,22 @@ export const ShareView: React.FC<ShareViewProps> = ({
                         )}
                       </div>
 
-                      {isShowingCodeEditor && (
-                        <button
-                          type="button"
-                          aria-pressed={wordWrap}
-                          onClick={() => setWordWrap((w) => !w)}
-                          className={`inline-flex items-center gap-1.5 rounded-[9px] border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                            wordWrap
-                              ? 'border-[var(--green)] bg-[var(--green-soft)] text-[var(--green)]'
-                              : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
-                          }`}
-                        >
-                          <WrapText className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{wordWrap ? 'Wrapped' : 'Wrap lines'}</span>
-                        </button>
-                      )}
+                      {paneMode !== 'diff' &&
+                        !(paneMode === 'preview' && (activeIsMarkdown || activeIsJson)) && (
+                          <button
+                            type="button"
+                            aria-pressed={wordWrap}
+                            onClick={() => setWordWrap((w) => !w)}
+                            className={`inline-flex items-center gap-1.5 rounded-[9px] border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                              wordWrap
+                                ? 'border-[var(--green)] bg-[var(--green-soft)] text-[var(--green)]'
+                                : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
+                            }`}
+                          >
+                            <WrapText className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{wordWrap ? 'Wrapped' : 'Wrap lines'}</span>
+                          </button>
+                        )}
 
                       {paneMode === 'edit' && canEditActiveFile && (
                         <div className="inline-flex items-center gap-1">
@@ -1937,6 +2513,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   shareId={share.shareId}
                   file={activeFile}
                   effectiveTheme={effectiveTheme}
+                  shareAccessToken={shareAccessToken}
                 />
               ) : !activeFile.isText ? (
                 <div className="flex flex-1 flex-col items-center justify-center p-10 text-center space-y-3">
@@ -1944,13 +2521,14 @@ export const ShareView: React.FC<ShareViewProps> = ({
                     This file is binary or non-UTF-8 ({activeFile.omissionReason || 'binary file'})
                     and stays as a download. ZipLink never executes uploaded files in your browser.
                   </p>
-                  <a
-                    href={`/s/${encodeURIComponent(share.shareId)}/files/${encodeURIComponent(activeFile.id)}`}
+                  <button
+                    type="button"
+                    onClick={() => guardedAction({ type: 'downloadFile', file: activeFile })}
                     className="inline-flex items-center gap-1.5 rounded-[10px] bg-[var(--green)] px-4 py-2 text-xs font-semibold text-[var(--page)] hover:bg-[var(--green-hover)]"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Download {activeFile.relativePath.split('/').pop()}</span>
-                  </a>
+                  </button>
                 </div>
               ) : fileState.loading ? (
                 <div className="p-8 text-sm text-[var(--muted)]">
@@ -1962,13 +2540,14 @@ export const ShareView: React.FC<ShareViewProps> = ({
                     {fileState.error ||
                       `This file (${formatBytes(activeFile.sizeBytes)}) exceeds the ${formatBytes(maxTextPreviewBytes)} inline preview/editor limit and is read-only.`}
                   </p>
-                  <a
-                    href={`/s/${encodeURIComponent(share.shareId)}/files/${encodeURIComponent(activeFile.id)}`}
+                  <button
+                    type="button"
+                    onClick={() => guardedAction({ type: 'downloadFile', file: activeFile })}
                     className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-4 py-2 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Download file instead</span>
-                  </a>
+                  </button>
                 </div>
               ) : (
                 <>
@@ -2056,47 +2635,50 @@ export const ShareView: React.FC<ShareViewProps> = ({
                       </motion.div>
                     )}
                   </AnimatePresence>
-                  {paneMode === 'preview' && isMarkdownFile && (
+                  {paneMode === 'preview' && activeIsMarkdown ? (
                     <MarkdownPreview
-                      content={fileState.draftContent ?? fileState.savedContent ?? ''}
-                      filePath={activeFile.relativePath}
-                      shareId={share.shareId}
-                      shareFiles={share.files}
-                      onSelectShareFile={(targetFile) =>
-                        guardedAction({ type: 'selectFile', file: targetFile })
-                      }
-                      ariaLabel={`${activeFile.relativePath} rendered markdown preview`}
+                      content={fileState.draftContent ?? ''}
+                      ariaLabel={`${activeFile.relativePath} rendered preview`}
                     />
-                  )}
-                  {paneMode === 'preview' && isJsonFile && (
+                  ) : paneMode === 'preview' && activeIsJson ? (
                     <JsonTreeView
-                      content={fileState.draftContent ?? fileState.savedContent ?? ''}
-                      onSwitchToSource={() => setPaneMode('source')}
+                      content={fileState.draftContent ?? ''}
                       ariaLabel={`${activeFile.relativePath} collapsible JSON tree`}
+                      onSwitchToSource={() => setPaneMode('source')}
                     />
-                  )}
-                  <div className={isShowingCodeEditor ? 'block' : 'hidden'}>
-                    <CodeEditor
-                      ref={editorRef}
-                      docKey={`${activeFile.id}:${docResetGen}`}
-                      value={fileState.draftContent ?? ''}
-                      languageId={activeLanguage?.id ?? 'plaintext'}
-                      readOnly={paneMode !== 'edit' || !canEditActiveFile}
-                      wordWrap={wordWrap}
-                      effectiveTheme={effectiveTheme}
-                      ariaLabel={`${activeFile.relativePath} code ${paneMode === 'edit' ? 'editor' : 'viewer'}`}
-                      onChange={(nextDoc) => {
-                        setFileState((prev) => ({ ...prev, draftContent: nextDoc }));
-                        if (saveStatus === 'saved') setSaveStatus('idle');
-                      }}
-                      onSaveShortcut={() => {
-                        if (paneMode === 'edit' && canEditActiveFile && isDirty) {
-                          void handleSaveCurrentFile();
+                  ) : (
+                    <div className={paneMode === 'diff' ? 'hidden' : 'block'}>
+                      <CodeEditor
+                        ref={editorRef}
+                        docKey={`${activeFile.id}:${docResetGen}`}
+                        value={fileState.draftContent ?? ''}
+                        languageId={activeLanguage?.id ?? 'plaintext'}
+                        readOnly={paneMode !== 'edit' || !canEditActiveFile}
+                        wordWrap={wordWrap}
+                        effectiveTheme={effectiveTheme}
+                        ariaLabel={`${activeFile.relativePath} code ${paneMode === 'edit' ? 'editor' : 'viewer'}`}
+                        scrollToLine={
+                          scrollToLineTarget &&
+                          scrollToLineTarget.fileId === activeFile.id &&
+                          fileState.fileId === activeFile.id &&
+                          !fileState.loading &&
+                          fileState.draftContent !== null
+                            ? { line: scrollToLineTarget.line, token: scrollToLineTarget.token }
+                            : null
                         }
-                      }}
-                      onHistoryStateChange={setHistoryState}
-                    />
-                  </div>
+                        onChange={(nextDoc) => {
+                          setFileState((prev) => ({ ...prev, draftContent: nextDoc }));
+                          if (saveStatus === 'saved') setSaveStatus('idle');
+                        }}
+                        onSaveShortcut={() => {
+                          if (paneMode === 'edit' && canEditActiveFile && isDirty) {
+                            void handleSaveCurrentFile();
+                          }
+                        }}
+                        onHistoryStateChange={setHistoryState}
+                      />
+                    </div>
+                  )}
                 </>
               )}
             </motion.div>
@@ -2269,110 +2851,6 @@ export const ShareView: React.FC<ShareViewProps> = ({
         </form>
       </ModalDialog>
 
-      {/* Modal: Extend share expiry via owner token */}
-      <ModalDialog
-        open={extendModalOpen}
-        title="Extend share expiry"
-        onClose={() => !extendBusy && setExtendModalOpen(false)}
-      >
-        <form onSubmit={(e) => void handleExtendExpirySubmit(e)} className="space-y-4">
-          <p className="text-sm text-[var(--muted)]">
-            Extend how long <strong className="text-[var(--ink)]">{share.archiveName}</strong> stays
-            active without re-uploading. Currently set to{' '}
-            <strong className="text-[var(--ink)]">{getExpiryLabel(share.expiryOption)}</strong>{' '}
-            (auto-deletes {formatUtcDate(share.expiresAt)}).
-          </p>
-
-          <div className="space-y-2">
-            <span className="block font-mono text-[10px] font-medium tracking-[0.09em] text-[var(--muted)] uppercase">
-              New expiration window
-            </span>
-            <div className="grid grid-cols-2 gap-2.5">
-              {extendableOptions.map((opt) => {
-                const selected = extendTargetOption === opt;
-                return (
-                  <button
-                    key={opt}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setExtendTargetOption(opt)}
-                    className={`flex flex-col items-start gap-0.5 rounded-[11px] border p-3 text-left transition-colors ${
-                      selected
-                        ? 'border-[var(--green)] bg-[var(--green-soft)] text-[var(--ink)]'
-                        : 'border-[var(--line)] bg-[var(--surface)] text-[var(--secondary)] hover:border-[var(--line-strong)]'
-                    }`}
-                  >
-                    <span className="text-sm font-semibold text-[var(--ink)]">
-                      {getExpiryLabel(opt)}
-                    </span>
-                    <span className="font-mono text-[11px] text-[var(--muted)]">
-                      {opt === '7d' ? 'Keep live for 1 week' : 'Keep live for 1 month'}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {canEdit && editToken ? (
-            <div className="flex items-center gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--soft)] px-3 py-2 text-xs text-[var(--secondary)]">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--green)]" aria-hidden="true" />
-              <span>Authenticated with owner token.</span>
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              <label
-                htmlFor="extend-expiry-owner-token"
-                className="block font-mono text-[10px] font-medium tracking-[0.09em] text-[var(--muted)] uppercase"
-              >
-                Owner token
-              </label>
-              <input
-                id="extend-expiry-owner-token"
-                type="password"
-                required
-                value={extendTokenInput}
-                onChange={(e) => setExtendTokenInput(e.target.value)}
-                placeholder="Paste private owner edit token"
-                className="h-[42px] w-full rounded-[10px] border border-[var(--line)] bg-[var(--soft)] px-3 font-mono text-xs text-[var(--ink)] outline-none focus:border-[var(--green)]"
-              />
-            </div>
-          )}
-
-          {extendError && (
-            <div
-              role="alert"
-              className="rounded-[10px] border border-[color-mix(in_srgb,var(--danger)_30%,var(--line))] bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]"
-            >
-              {extendError}
-            </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              disabled={extendBusy}
-              onClick={() => setExtendModalOpen(false)}
-              className="rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={extendBusy || (!canEdit && !extendTokenInput.trim())}
-              className="inline-flex items-center gap-1.5 rounded-[9px] bg-[var(--green)] px-4 py-2 text-xs font-semibold text-[var(--page)] hover:bg-[var(--green-hover)] disabled:opacity-50"
-            >
-              <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>
-                {extendBusy
-                  ? 'Extending…'
-                  : `Extend to ${getExpiryLabel(extendTargetOption)}`}
-              </span>
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
-
       {/* Modal: QR code & share card for this ZIP / PDF / Image share */}
       <QrShareModal
         open={qrModalOpen}
@@ -2399,10 +2877,11 @@ export const ShareView: React.FC<ShareViewProps> = ({
         {lightboxIndex !== null && shareImages[lightboxIndex] && (
           <div>
             <p className="eyebrow">IMAGE PREVIEW</p>
-            <img
+            <ProtectedShareImage
               className="lightbox-image"
               src={imagePreviewUrl(shareImages[lightboxIndex].id)}
               alt={shareImages[lightboxIndex].relativePath}
+              accessToken={shareAccessToken}
             />
             <div className="lightbox-controls">
               <div>
@@ -2429,16 +2908,20 @@ export const ShareView: React.FC<ShareViewProps> = ({
                 </button>
               </div>
               <div>
-                <a
+                <button
+                  type="button"
                   className="secondary-button !min-h-[34px] !px-3 !text-xs"
-                  href={`/s/${encodeURIComponent(share.shareId)}/files/${encodeURIComponent(
-                    shareImages[lightboxIndex].id,
-                  )}`}
-                  download
+                  onClick={() => {
+                    const img = shareImages[lightboxIndex];
+                    void downloadProtectedUrl(
+                      `/s/${encodeURIComponent(share.shareId)}/files/${encodeURIComponent(img.id)}`,
+                      img.relativePath.split('/').pop() || 'image.png',
+                    );
+                  }}
                 >
                   <Download size={14} />
                   <span>Download</span>
-                </a>
+                </button>
                 <button
                   type="button"
                   className="secondary-button !min-h-[34px] !px-3 !text-xs"
@@ -2453,6 +2936,15 @@ export const ShareView: React.FC<ShareViewProps> = ({
           </div>
         )}
       </ModalDialog>
+
+      {/* Modal: Cross-file content search (Ctrl+K) */}
+      <ContentSearchModal
+        open={contentSearchOpen}
+        shareId={share.shareId}
+        shareAccessToken={shareAccessToken}
+        onClose={() => setContentSearchOpen(false)}
+        onSelectMatch={handleSelectSearchMatch}
+      />
 
       <div aria-live="polite" className="sr-only">
         {copiedId ? 'Copied to clipboard.' : ''}

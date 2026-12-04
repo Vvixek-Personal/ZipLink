@@ -24,6 +24,7 @@ import {
 } from '../shared/contextBuilder.ts';
 import {
   classifyTextContent,
+  computeExtendedExpiry,
   detectSensitiveFilenames,
   isValidExpiryOption,
   resolveExpiryTimestamp,
@@ -33,20 +34,29 @@ import {
   validateArchiveEntryPath,
 } from '../shared/zipSecurity.ts';
 import { hasPdfMagicHeader, isPdfFilename } from '../shared/pdfUtils.ts';
-import { canExtendExpiry, getExtendableExpiryOptions } from '../shared/expiryTimer.ts';
 import {
   buildShareMarkdownDocument,
   DEFAULT_SSR_HTML_SHELL,
   injectSsrIntoIndexTemplate,
   renderShareErrorSsrBody,
+  renderShareLockedSsrBody,
   renderShareSsrBody,
   wantsPlainMarkdown,
 } from './shareHtml.ts';
+import { searchShareTextEntries } from '../shared/contentSearch.ts';
+import {
+  createShareAccessToken,
+  hashSharePassword,
+  validateSharePasswordInput,
+  verifyShareAccessToken,
+  verifySharePassword,
+} from './shareAuth.ts';
 import type {
   ExpiryOption,
   FileConflictPayload,
   PublicShareMetadata,
   ShareFileEntry,
+  ShareLockedPayload,
   ShareRecord,
   UploadSuccessPayload,
 } from '../shared/types.ts';
@@ -66,9 +76,14 @@ function stripPrivateShareFields(record: ShareRecord, serverNowMs?: number): Pub
   const {
     deleteTokenHash: _omittedDelete,
     editTokenHash: _omittedEdit,
+    passwordHash,
     ...publicMeta
   } = record;
-  return serverNowMs !== undefined ? { ...publicMeta, serverNowMs } : publicMeta;
+  const cleaned: PublicShareMetadata = {
+    ...publicMeta,
+    isPasswordProtected: Boolean(passwordHash),
+  };
+  return serverNowMs !== undefined ? { ...cleaned, serverNowMs } : cleaned;
 }
 
 function extractEditToken(req: Request): string {
@@ -79,6 +94,20 @@ function extractEditToken(req: Request): string {
   const headerToken = req.get('x-edit-token');
   if (headerToken) {
     return headerToken.trim();
+  }
+  return '';
+}
+
+function extractShareAccessToken(req: Request, allowBearerFallback = true): string {
+  const shareHeader = req.get('x-share-token');
+  if (shareHeader) {
+    return shareHeader.trim();
+  }
+  if (allowBearerFallback) {
+    const authHeader = req.get('authorization');
+    if (authHeader && /^Bearer\s+/i.test(authHeader)) {
+      return authHeader.replace(/^Bearer\s+/i, '').trim();
+    }
   }
   return '';
 }
@@ -109,6 +138,7 @@ export interface CreateAppOptions {
   disableRateLimit?: boolean;
   githubFetch?: typeof fetch;
   now?: () => number;
+  signingSecret?: string;
   renderHtmlShell?: (
     req: Request,
     res: Response,
@@ -118,7 +148,8 @@ export interface CreateAppOptions {
 
 function setPublicReadCors(res: Response) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Share-Token, Authorization');
   res.setHeader('Vary', 'Accept');
 }
 
@@ -154,6 +185,11 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
   await storage.init();
 
   const nowFn = options.now ?? (() => Date.now());
+  const signingSecret =
+    options.signingSecret?.trim() ||
+    process.env.SESSION_SECRET?.trim() ||
+    process.env.ZIPLINK_SESSION_SECRET?.trim() ||
+    crypto.randomBytes(32).toString('hex');
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -278,7 +314,7 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
     limits: {
       fileSize: config.maxCompressedBytes,
       files: 30,
-      fields: 5,
+      fields: 10,
     },
   });
 
@@ -325,6 +361,18 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
         legacyHeaders: false,
         message: {
           error: 'Too many requests. Please slow down and try again shortly.',
+        },
+      });
+
+  const unlockLimiter = options.disableRateLimit
+    ? (_req: Request, _res: Response, next: NextFunction) => next()
+    : rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 20,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: {
+          error: 'Too many unlock attempts. Please wait a few minutes before trying again.',
         },
       });
 
@@ -425,6 +473,48 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
     return true;
   }
 
+  function isShareReadAuthorized(
+    req: Request,
+    record: ShareRecord,
+    allowBearerFallback = true,
+  ): boolean {
+    if (!record.passwordHash) return true;
+    const token = extractShareAccessToken(req, allowBearerFallback);
+    return verifyShareAccessToken({
+      token,
+      shareId: record.shareId,
+      passwordHash: record.passwordHash,
+      signingSecret,
+      nowMs: nowFn(),
+    });
+  }
+
+  function buildLockedPayload(record: ShareRecord): ShareLockedPayload {
+    return {
+      error: 'This share is password-protected. Enter the password to unlock.',
+      requiresPassword: true,
+      shareId: record.shareId,
+      createdAt: record.createdAt,
+      expiresAt: record.expiresAt,
+      expiresAtMs: record.expiresAtMs,
+      expiryOption: record.expiryOption,
+      serverNowMs: nowFn(),
+    };
+  }
+
+  function verifyShareReadAuthorizationOrRespond(
+    req: Request,
+    res: Response,
+    record: ShareRecord,
+    allowBearerFallback = true,
+  ): boolean {
+    if (isShareReadAuthorized(req, record, allowBearerFallback)) {
+      return true;
+    }
+    res.status(401).json(buildLockedPayload(record));
+    return false;
+  }
+
   async function rebuildGeneratedOutputsForShare(
     share: ShareRecord,
     updatedFiles: ShareFileEntry[],
@@ -498,6 +588,11 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
         res.status(400).json({ error: 'A public GitHub repository URL is required.' });
         return;
       }
+      const preflightPasswordCheck = validateSharePasswordInput(req.body?.password);
+      if (preflightPasswordCheck.error) {
+        res.status(400).json({ error: preflightPasswordCheck.error });
+        return;
+      }
       const destination = path.join(uploadTempRoot, `${crypto.randomUUID()}.upload`);
       try {
         const downloaded = await downloadGitHubRepository(
@@ -567,6 +662,15 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       const extractTempDir = path.join(os.tmpdir(), `ziplink-extract-${crypto.randomUUID()}`);
 
       try {
+        const passwordCheck = validateSharePasswordInput(req.body?.password);
+        if (passwordCheck.error) {
+          res.status(400).json({ error: passwordCheck.error });
+          return;
+        }
+        const passwordHash = passwordCheck.password
+          ? await hashSharePassword(passwordCheck.password)
+          : null;
+
         const totalUploadBytes = uploadedFiles.reduce((sum, f) => sum + f.size, 0);
         if (totalUploadBytes > config.maxCompressedBytes) {
           res.status(413).json({
@@ -802,6 +906,7 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
           files: contextResult.updatedFiles,
           deleteTokenHash,
           editTokenHash,
+          passwordHash,
         };
 
         await storage.saveShare({
@@ -833,6 +938,7 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
           contextOmittedCount: shareRecord.contextOmittedCount,
           sensitiveWarnings,
           contextMd: contextResult.contextMd,
+          isPasswordProtected: Boolean(passwordHash),
         };
 
         res.status(201).json(payload);
@@ -851,6 +957,54 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
     },
   );
 
+  // Share unlock endpoint (for password-protected shares)
+  app.post(
+    '/api/shares/:shareId/unlock',
+    unlockLimiter,
+    asyncHandler(async (req, res) => {
+      setPublicReadCors(res);
+      const share = await resolveActiveShareOrRespond(req.params.shareId, res);
+      if (!share) return;
+
+      if (!share.passwordHash) {
+        res.json({
+          unlocked: true,
+          accessToken: '',
+          share: stripPrivateShareFields(share, nowFn()),
+        });
+        return;
+      }
+
+      const candidate = typeof req.body?.password === 'string' ? req.body.password : '';
+      if (!candidate) {
+        res.status(400).json({ error: 'Enter the share password to unlock.' });
+        return;
+      }
+
+      const ok = await verifySharePassword(candidate, share.passwordHash);
+      if (!ok) {
+        res.status(401).json({ error: 'Incorrect password. Please check and try again.' });
+        return;
+      }
+
+      const now = nowFn();
+      const { token, tokenExpiresAtMs } = createShareAccessToken({
+        shareId: share.shareId,
+        passwordHash: share.passwordHash,
+        signingSecret,
+        nowMs: now,
+        expiresAtMs: share.expiresAtMs,
+      });
+
+      res.json({
+        unlocked: true,
+        accessToken: token,
+        tokenExpiresAtMs,
+        share: stripPrivateShareFields(share, now),
+      });
+    }),
+  );
+
   // Share metadata endpoint
   app.get(
     '/api/shares/:shareId',
@@ -859,7 +1013,56 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       setPublicReadCors(res);
       const share = await resolveActiveShareOrRespond(req.params.shareId, res);
       if (!share) return;
+      if (!verifyShareReadAuthorizationOrRespond(req, res, share)) return;
       res.json(stripPrivateShareFields(share, nowFn()));
+    }),
+  );
+
+  // Cross-file full-text search across readable text files in the share
+  app.get(
+    '/api/shares/:shareId/search',
+    readDeleteLimiter,
+    asyncHandler(async (req, res) => {
+      setPublicReadCors(res);
+      const share = await resolveActiveShareOrRespond(req.params.shareId, res);
+      if (!share) return;
+      if (!verifyShareReadAuthorizationOrRespond(req, res, share)) return;
+
+      const rawQuery = typeof req.query.q === 'string' ? req.query.q : '';
+      const trimmedQuery = rawQuery.trim();
+      if (!trimmedQuery) {
+        res.status(400).json({ error: 'Enter a search query.' });
+        return;
+      }
+      if (trimmedQuery.length > 200) {
+        res.status(400).json({ error: 'Search query cannot exceed 200 characters.' });
+        return;
+      }
+      const caseSensitive =
+        req.query.caseSensitive === '1' || req.query.caseSensitive === 'true';
+
+      const textFiles = share.files.filter(
+        (f) => f.isText && f.sizeBytes <= config.maxTextPreviewBytes,
+      );
+      const entries = await Promise.all(
+        textFiles.map(async (file) => ({
+          file,
+          content: await storage.getTextFileContent(
+            share.shareId,
+            file.id,
+            config.maxTextPreviewBytes,
+          ),
+        })),
+      );
+
+      const result = searchShareTextEntries({
+        entries,
+        query: trimmedQuery,
+        caseSensitive,
+        maxMatchesPerFile: 15,
+        maxTotalMatches: 120,
+      });
+      res.json(result);
     }),
   );
 
@@ -870,81 +1073,81 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
     asyncHandler(async (req, res) => {
       const share = await resolveActiveShareOrRespond(req.params.shareId, res);
       if (!share) return;
+      if (!verifyShareReadAuthorizationOrRespond(req, res, share, false)) return;
       if (!verifyEditAuthorizationOrRespond(req, res, share)) return;
       res.json({ canEdit: true, shareId: share.shareId });
     }),
   );
 
-  // Extend share expiration using owner token (e.g. 24h -> 7d / 30d, or 7d -> 30d)
-  const handleExtendShareExpiry = asyncHandler(async (req: Request, res: Response) => {
-    const { shareId } = req.params;
-    if (!isSafeStorageId(shareId)) {
-      res.status(404).json({ error: 'Share link not found.' });
-      return;
-    }
-
-    const rawExpiry =
-      typeof req.body?.expiry === 'string' ? req.body.expiry.trim().toLowerCase() : '';
-    if (!isValidExpiryOption(rawExpiry)) {
-      res.status(400).json({
-        error: 'Please choose a valid expiration window ("7d" or "30d").',
-      });
-      return;
-    }
-
-    await withShareLock(shareId, async () => {
-      const share = await resolveActiveShareOrRespond(shareId, res);
-      if (!share) return;
-
-      if (!verifyEditAuthorizationOrRespond(req, res, share)) return;
-
-      if (share.expiryOption === '30d') {
-        res.status(400).json({
-          error: 'This share is already at the maximum 30-day expiration.',
-        });
+  // Extend share expiry window in-place (requires owner edit token; NO wildcard CORS)
+  app.post(
+    '/api/shares/:shareId/expiry',
+    readDeleteLimiter,
+    asyncHandler(async (req, res) => {
+      const { shareId } = req.params;
+      if (!isSafeStorageId(shareId)) {
+        res.status(404).json({ error: 'Share link not found.' });
         return;
       }
 
-      if (!canExtendExpiry(share.expiryOption, rawExpiry)) {
-        const allowed = getExtendableExpiryOptions(share.expiryOption);
-        res.status(400).json({
-          error: `Expiry can only be extended beyond ${share.expiryOption} (choose ${allowed.join(' or ')}).`,
-        });
+      const rawExpiry =
+        typeof req.body?.expiry === 'string' ? req.body.expiry.trim().toLowerCase() : req.body?.expiry;
+      if (!isValidExpiryOption(rawExpiry)) {
+        res.status(400).json({ error: 'Choose a valid expiration window: 24h, 7d, or 30d.' });
         return;
       }
 
-      const currentNowMs = nowFn();
-      const resolved = resolveExpiryTimestamp(rawExpiry, currentNowMs);
-      const nextExpiresAtMs = Math.max(resolved.expiresAtMs, share.expiresAtMs + 1000);
-      const nextExpiresAt = new Date(nextExpiresAtMs).toISOString();
+      await withShareLock(shareId, async () => {
+        const share = await resolveActiveShareOrRespond(shareId, res);
+        if (!share) return;
 
-      const nextShareBase: ShareRecord = {
-        ...share,
-        expiryOption: rawExpiry,
-        expiresAt: nextExpiresAt,
-        expiresAtMs: nextExpiresAtMs,
-      };
+        if (!verifyShareReadAuthorizationOrRespond(req, res, share, false)) return;
+        if (!verifyEditAuthorizationOrRespond(req, res, share)) return;
 
-      const { updatedShare, contextMd, manifestJson } = await rebuildGeneratedOutputsForShare(
-        nextShareBase,
-        share.files,
-      );
+        const nowMs = nowFn();
+        const extendedResult = computeExtendedExpiry({
+          currentExpiresAtMs: share.expiresAtMs,
+          currentOption: share.expiryOption,
+          targetOption: rawExpiry,
+          nowMs,
+        });
 
-      await storage.updateShareExpiry({
-        shareId: share.shareId,
-        updatedShare,
-        updatedContextMd: contextMd,
-        updatedManifestJson: manifestJson,
+        if (!extendedResult.extended) {
+          res.status(400).json({
+            error: `This share already expires later than ${rawExpiry} from now. Choose a longer expiration window to extend it.`,
+          });
+          return;
+        }
+
+        const nextShareBase: ShareRecord = {
+          ...share,
+          expiresAt: extendedResult.expiresAt,
+          expiresAtMs: extendedResult.expiresAtMs,
+          expiryOption: extendedResult.expiryOption,
+        };
+
+        const { updatedShare, contextMd, manifestJson } = await rebuildGeneratedOutputsForShare(
+          nextShareBase,
+          share.files,
+        );
+
+        await storage.updateShareMetadata({
+          shareId: share.shareId,
+          updatedShare,
+          updatedContextMd: contextMd,
+          updatedManifestJson: manifestJson,
+        });
+
+        recentlyExpiredIds.delete(share.shareId);
+
+        res.json({
+          share: stripPrivateShareFields(updatedShare, nowFn()),
+          contextMd,
+          manifestJson,
+        });
       });
-
-      res.json({
-        share: stripPrivateShareFields(updatedShare, nowFn()),
-      });
-    });
-  });
-
-  app.post('/api/shares/:shareId/expiry', readDeleteLimiter, handleExtendShareExpiry);
-  app.patch('/api/shares/:shareId/expiry', readDeleteLimiter, handleExtendShareExpiry);
+    }),
+  );
 
   // Safe escaped-text preview endpoint (returns JSON string, never raw HTML)
   app.get(
@@ -954,6 +1157,7 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       setPublicReadCors(res);
       const share = await resolveActiveShareOrRespond(req.params.shareId, res);
       if (!share) return;
+      if (!verifyShareReadAuthorizationOrRespond(req, res, share)) return;
 
     const fileEntry = share.files.find((f) => f.id === req.params.fileId);
     if (!fileEntry) {
@@ -1004,6 +1208,7 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
     asyncHandler(async (req, res) => {
       const share = await resolveActiveShareOrRespond(req.params.shareId, res);
       if (!share) return;
+      if (!verifyShareReadAuthorizationOrRespond(req, res, share)) return;
 
     const fileEntry = share.files.find((f) => f.id === req.params.fileId);
     if (!fileEntry) {
@@ -1070,6 +1275,7 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       const share = await resolveActiveShareOrRespond(shareId, res);
       if (!share) return;
 
+      if (!verifyShareReadAuthorizationOrRespond(req, res, share, false)) return;
       if (!verifyEditAuthorizationOrRespond(req, res, share)) return;
 
       const fileIndex = share.files.findIndex((f) => f.id === fileId);
@@ -1201,6 +1407,7 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       const share = await resolveActiveShareOrRespond(shareId, res);
       if (!share) return;
 
+      if (!verifyShareReadAuthorizationOrRespond(req, res, share, false)) return;
       if (!verifyEditAuthorizationOrRespond(req, res, share)) return;
 
       const fileIndex = share.files.findIndex((f) => f.id === fileId);
@@ -1294,8 +1501,10 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
 
   // Download full archive (including all saved edits) as a ZIP
   const serveEditedZipDownload = asyncHandler(async (req: Request, res: Response) => {
+    setPublicReadCors(res);
     const share = await resolveActiveShareOrRespond(req.params.shareId, res);
     if (!share) return;
+    if (!verifyShareReadAuthorizationOrRespond(req, res, share)) return;
 
     const zipEntries: Record<string, Uint8Array> = {};
     for (const file of share.files) {
@@ -1331,8 +1540,10 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
 
   // Serve raw individual file download with strict safe headers
   const serveFileDownload = asyncHandler(async (req: Request, res: Response) => {
+    setPublicReadCors(res);
     const share = await resolveActiveShareOrRespond(req.params.shareId, res);
     if (!share) return;
+    if (!verifyShareReadAuthorizationOrRespond(req, res, share)) return;
 
     const fileEntry = share.files.find((f) => f.id === req.params.fileId);
     if (!fileEntry) {
@@ -1380,6 +1591,7 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       setPublicReadCors(res);
       const share = await resolveActiveShareOrRespond(req.params.shareId, res);
       if (!share) return;
+      if (!verifyShareReadAuthorizationOrRespond(req, res, share)) return;
 
       const fileEntry = share.files.find((f) => f.id === req.params.fileId);
       if (!fileEntry || !SAFE_IMAGE_EXT.test(fileEntry.relativePath)) {
@@ -1413,6 +1625,7 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
     setPublicReadCors(res);
     const share = await resolveActiveShareOrRespond(req.params.shareId, res);
     if (!share) return;
+    if (!verifyShareReadAuthorizationOrRespond(req, res, share)) return;
 
     const contextMd = await storage.getContextMd(share.shareId);
     if (contextMd === null) {
@@ -1432,11 +1645,70 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
   app.get('/s/:shareId/context.md', readDeleteLimiter, serveContextMd);
   app.get('/api/shares/:shareId/context.md', readDeleteLimiter, serveContextMd);
 
+  // Dynamically generate selective context.md for a chosen subset of files
+  app.post(
+    '/api/shares/:shareId/context.md',
+    readDeleteLimiter,
+    asyncHandler(async (req, res) => {
+      setPublicReadCors(res);
+      const share = await resolveActiveShareOrRespond(req.params.shareId, res);
+      if (!share) return;
+      if (!verifyShareReadAuthorizationOrRespond(req, res, share)) return;
+
+      const rawFileIds = (req.body as { fileIds?: unknown } | null)?.fileIds;
+      if (!Array.isArray(rawFileIds) || !rawFileIds.every((id) => typeof id === 'string')) {
+        res.status(400).json({ error: 'Request body must include string array "fileIds".' });
+        return;
+      }
+      if (rawFileIds.length > share.files.length + 50) {
+        res.status(400).json({ error: 'Too many file IDs provided.' });
+        return;
+      }
+
+      const selectedFileIds = new Set(rawFileIds);
+      const entries: TextFileContentInput[] = await Promise.all(
+        share.files.map(async (file) => {
+          if (
+            !file.isText ||
+            !selectedFileIds.has(file.id) ||
+            file.sizeBytes > config.maxTextPreviewBytes
+          ) {
+            return { file, textContent: null };
+          }
+          const content = await storage.getTextFileContent(
+            share.shareId,
+            file.id,
+            config.maxTextPreviewBytes,
+          );
+          return { file, textContent: content };
+        }),
+      );
+
+      const result = buildContextMarkdown({
+        shareId: share.shareId,
+        archiveName: share.archiveName,
+        createdAt: share.createdAt,
+        expiresAt: share.expiresAt,
+        entries,
+        maxContextBytes: config.maxContextMdBytes,
+        selectedFileIds,
+      });
+
+      res.json({
+        contextMd: result.contextMd,
+        includedCount: result.includedCount,
+        omittedCount: result.omittedCount,
+        totalTokens: result.totalTokens,
+      });
+    }),
+  );
+
   // Serve direct manifest.json
   const serveManifestJson = asyncHandler(async (req: Request, res: Response) => {
     setPublicReadCors(res);
     const share = await resolveActiveShareOrRespond(req.params.shareId, res);
     if (!share) return;
+    if (!verifyShareReadAuthorizationOrRespond(req, res, share)) return;
 
     const manifest = await storage.getManifestJson(share.shareId);
     if (manifest === null) {
@@ -1462,6 +1734,13 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
     const result = await lookupActiveShare(req.params.shareId);
     if (!result.ok) {
       res.status(result.status).type('text/markdown; charset=utf-8').send(`# Unavailable\n\n${result.message}\n`);
+      return;
+    }
+    if (!isShareReadAuthorized(req, result.share)) {
+      res
+        .status(401)
+        .type('text/markdown; charset=utf-8')
+        .send('# Password Required\n\nThis ZipLink share is password-protected.\n');
       return;
     }
 
@@ -1529,6 +1808,13 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
             .send(`# Unavailable\n\n${result.message}\n`);
           return;
         }
+        if (!isShareReadAuthorized(req, result.share)) {
+          res
+            .status(401)
+            .type('text/markdown; charset=utf-8')
+            .send('# Password Required\n\nThis ZipLink share is password-protected.\n');
+          return;
+        }
         const contextMd = await storage.getContextMd(result.share.shareId);
         const markdown = buildShareMarkdownDocument({
           share: stripPrivateShareFields(result.share),
@@ -1552,6 +1838,20 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
             statusCode: result.status,
             title: result.status === 410 ? 'Share link expired' : 'Share link unavailable',
             message: result.message,
+          }),
+          includeRobotsNoindex: true,
+        });
+        return;
+      }
+
+      if (!isShareReadAuthorized(req, result.share)) {
+        await renderHtmlShell(req, res, {
+          statusCode: 200,
+          title: 'Password-protected share — ZipLink',
+          description: 'Enter the password to unlock this ZipLink share.',
+          rootHtml: renderShareLockedSsrBody({
+            shareId: result.share.shareId,
+            expiresAt: result.share.expiresAt,
           }),
           includeRobotsNoindex: true,
         });

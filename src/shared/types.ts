@@ -16,6 +16,7 @@ export interface ShareFileEntry {
   isActiveContent: boolean;
   includedInContextMd: boolean;
   omissionReason: string | null;
+  approxTokens?: number;
 }
 
 export interface SensitiveFileWarning {
@@ -38,11 +39,27 @@ export interface ShareRecord {
   files: ShareFileEntry[];
   deleteTokenHash: string;
   editTokenHash: string;
+  passwordHash?: string | null;
 }
 
-export type PublicShareMetadata = Omit<ShareRecord, 'deleteTokenHash' | 'editTokenHash'> & {
+export type PublicShareMetadata = Omit<
+  ShareRecord,
+  'deleteTokenHash' | 'editTokenHash' | 'passwordHash'
+> & {
+  isPasswordProtected?: boolean;
   serverNowMs?: number;
 };
+
+export interface ShareLockedPayload {
+  error: string;
+  requiresPassword: true;
+  shareId: string;
+  createdAt?: string;
+  expiresAt: string;
+  expiresAtMs: number;
+  expiryOption: ExpiryOption;
+  serverNowMs?: number;
+}
 
 export interface UploadSuccessPayload {
   shareId: string;
@@ -65,6 +82,7 @@ export interface UploadSuccessPayload {
   contextOmittedCount: number;
   sensitiveWarnings: SensitiveFileWarning[];
   contextMd: string;
+  isPasswordProtected?: boolean;
 }
 
 export interface AppLimitsInfo {
@@ -114,4 +132,10 @@ export interface FileConflictPayload {
   currentVersion: number;
   currentContent: string | null;
   currentFile: ShareFileEntry;
+}
+
+export interface ExtendExpiryResponse {
+  share: PublicShareMetadata;
+  contextMd: string;
+  manifestJson: string;
 }

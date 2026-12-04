@@ -7,8 +7,43 @@ import type { ViteDevServer } from 'vite';
 import { createZipLinkApp, type RenderHtmlShellPayload } from './src/server/app.ts';
 import { DEFAULT_SSR_HTML_SHELL, injectSsrIntoIndexTemplate } from './src/server/shareHtml.ts';
 
+function parseCliServerArgs(argv: string[]): { port?: number; host?: string } {
+  let port: number | undefined;
+  let host: string | undefined;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--port' || arg === '-p') {
+      const next = Number.parseInt(argv[i + 1] ?? '', 10);
+      if (Number.isFinite(next) && next > 0) {
+        port = next;
+        i += 1;
+      }
+    } else if (arg.startsWith('--port=')) {
+      const next = Number.parseInt(arg.slice('--port='.length), 10);
+      if (Number.isFinite(next) && next > 0) {
+        port = next;
+      }
+    } else if (arg === '--host' || arg === '-H') {
+      const next = argv[i + 1]?.trim();
+      if (next) {
+        host = next;
+        i += 1;
+      }
+    } else if (arg.startsWith('--host=')) {
+      const next = arg.slice('--host='.length).trim();
+      if (next) {
+        host = next;
+      }
+    }
+  }
+
+  return { port, host };
+}
+
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
+  const cliArgs = parseCliServerArgs(process.argv.slice(2));
   let viteServer: ViteDevServer | null = null;
   let prodIndexTemplate: string | null = null;
 
@@ -45,24 +80,22 @@ async function startServer() {
     res.status(payload.statusCode).type('text/html; charset=utf-8').send(html);
   };
 
-  const { app, config, storage } = await createZipLinkApp({ renderHtmlShell });
-
-  // Initial expired share sweep + scheduled background cleanup
-  await storage.purgeExpiredShares().catch((err) => {
-    console.error('[ZipLink] Initial share cleanup error:', err instanceof Error ? err.message : err);
+  const { app, config, storage } = await createZipLinkApp({
+    config: {
+      ...(cliArgs.port !== undefined ? { port: cliArgs.port } : {}),
+      ...(cliArgs.host !== undefined ? { host: cliArgs.host } : {}),
+    },
+    renderHtmlShell,
   });
-
-  const cleanupTimer = setInterval(() => {
-    storage.purgeExpiredShares().catch((err) => {
-      console.error('[ZipLink] Scheduled share cleanup error:', err instanceof Error ? err.message : err);
-    });
-  }, config.cleanupIntervalMs);
-  cleanupTimer.unref();
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
     viteServer = await createViteServer({
-      server: { middlewareMode: true, allowedHosts: true },
+      server: {
+        middlewareMode: true,
+        ...(hmrDisabled ? { hmr: false, ws: false } : {}),
+      },
       appType: 'spa',
     });
     app.use(viteServer.middlewares);
@@ -79,11 +112,27 @@ async function startServer() {
     });
   }
 
-  app.listen(config.port, '0.0.0.0', () => {
+  const httpServer = app.listen(config.port, config.host, () => {
     console.log(
-      `[ZipLink] Listening on http://0.0.0.0:${config.port} (storage=${storage.driverName})`,
+      `[ZipLink] Listening on http://${config.host}:${config.port} (storage=${storage.driverName})`,
     );
+    // Run initial expired share sweep without delaying port readiness
+    storage.purgeExpiredShares().catch((err) => {
+      console.error('[ZipLink] Initial share cleanup error:', err instanceof Error ? err.message : err);
+    });
   });
+
+  httpServer.on('error', (err) => {
+    console.error('[ZipLink] HTTP server error:', err);
+    process.exit(1);
+  });
+
+  const cleanupTimer = setInterval(() => {
+    storage.purgeExpiredShares().catch((err) => {
+      console.error('[ZipLink] Scheduled share cleanup error:', err instanceof Error ? err.message : err);
+    });
+  }, config.cleanupIntervalMs);
+  cleanupTimer.unref();
 }
 
 startServer().catch((err) => {

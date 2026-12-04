@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 2,
+  "generatedOutputNote": "Generated automatically by ZipLink from the current saved files in this share.",
+  "shareId": "Mete4UgPI9mk2VfocLKKzAhH66u_VsHo",
+  "archiveName": "shared-files-2.zip",
+  "createdAt": "2026-12-03T19:04:12.480Z",
+  "expiresAt": "2026-12-04T19:04:12.480Z",
+  "totalFiles": 2,
+  "totalExtractedBytes": 152,
+  "contextIncludedCount": 2,
+  "contextOmittedCount": 0,
+  "sensitiveFilenameWarnings": [],
+  "files": [
+    {
+      "id": "757ace97-727a-4b3c-b78e-48d1103d0be8",
+      "relativePath": "config.json",
+      "sizeBytes": 99,
+      "sha256": "8fe16c6c512ba48da7a572435ab7d86bb9295fe0548c9d5d294beb7f30bf5908",
+      "originalSizeBytes": 99,
+      "originalSha256": "8fe16c6c512ba48da7a572435ab7d86bb9295fe0548c9d5d294beb7f30bf5908",
+      "version": 1,
+      "isEdited": false,
+      "lastModifiedAt": null,
+      "isText": true,
+      "isActiveContent": false,
+      "includedInContextMd": true,
+      "omissionReason": null
+    },
+    {
+      "id": "9dd5cad7-ed3a-4221-88c8-fc42f05576e1",
+      "relativePath": "README.md",
+      "sizeBytes": 53,
+      "sha256": "1a149ec42a6b05f478d7ac48d4cd1fec76918248dd9f06887cfbf1ed96a6ad70",
+      "originalSizeBytes": 53,
+      "originalSha256": "1a149ec42a6b05f478d7ac48d4cd1fec76918248dd9f06887cfbf1ed96a6ad70",
+      "version": 1,
+      "isEdited": false,
+      "lastModifiedAt": null,
+      "isText": true,
+      "isActiveContent": false,
+      "includedInContextMd": true,
+      "omissionReason": null
+    }
+  ]
+}

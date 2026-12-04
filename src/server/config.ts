@@ -3,6 +3,7 @@ import type { AppLimitsInfo } from '../shared/types.ts';
 
 export interface ZipLinkConfig extends AppLimitsInfo {
   port: number;
+  host: string;
   dataDir: string;
   cleanupIntervalMs: number;
   uploadRateLimitMax: number;
@@ -29,8 +30,16 @@ export function loadConfig(overrides: Partial<ZipLinkConfig> = {}): ZipLinkConfi
   const dataDir =
     overrides.dataDir ?? path.resolve(process.cwd(), process.env.ZIPLINK_DATA_DIR || 'data');
 
+  const isProd = process.env.NODE_ENV === 'production';
+  const envPort = parsePositiveInt(process.env.PORT, 3000);
+  // Outer container shells (where nginx owns 8080) inject PORT=8080 while NODE_ENV=development.
+  // Keep dev server anchored to port 3000 unless an explicit override or non-proxy port is specified.
+  const resolvedPort = overrides.port ?? (!isProd && envPort === 8080 ? 3000 : envPort);
+  const resolvedHost = (overrides.host ?? process.env.HOST?.trim()) || '0.0.0.0';
+
   return {
-    port: overrides.port ?? parsePositiveInt(process.env.PORT, 3000),
+    port: resolvedPort,
+    host: resolvedHost,
     dataDir,
     storageDriver,
     gcsBucket,

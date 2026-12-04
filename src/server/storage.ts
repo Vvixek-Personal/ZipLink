@@ -7,6 +7,7 @@ import { Firestore } from '@google-cloud/firestore';
 import type { ShareRecord } from '../shared/types.ts';
 import type { ZipLinkConfig } from './config.ts';
 import { isValidExpiryOption, resolveExpiryTimestamp } from '../shared/zipSecurity.ts';
+import { estimateTokensFromBytes } from '../shared/contextTokens.ts';
 
 const SAFE_ID_REGEX = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -66,6 +67,7 @@ export function normalizeShareRecord(raw: ShareRecord & { expireAtDate?: unknown
     expiresAtMs: resolvedExpiresMs,
     expiryOption,
     editTokenHash: raw.editTokenHash ?? '',
+    passwordHash: raw.passwordHash ?? null,
     files: (raw.files ?? []).map((f) => ({
       ...f,
       originalSizeBytes: f.originalSizeBytes ?? f.sizeBytes,
@@ -73,6 +75,12 @@ export function normalizeShareRecord(raw: ShareRecord & { expireAtDate?: unknown
       version: typeof f.version === 'number' ? f.version : 1,
       isEdited: Boolean(f.isEdited),
       lastModifiedAt: f.lastModifiedAt ?? null,
+      approxTokens:
+        typeof f.approxTokens === 'number'
+          ? f.approxTokens
+          : f.isText
+            ? estimateTokensFromBytes(f.sizeBytes)
+            : 0,
     })),
   };
 }
@@ -114,7 +122,7 @@ export interface StorageProvider {
     updatedContextMd: string;
     updatedManifestJson: string;
   }): Promise<string | null>;
-  updateShareExpiry(params: {
+  updateShareMetadata(params: {
     shareId: string;
     updatedShare: ShareRecord;
     updatedContextMd: string;
@@ -401,7 +409,7 @@ export class LocalStorageProvider implements StorageProvider {
     return restoredContent;
   }
 
-  async updateShareExpiry(params: {
+  async updateShareMetadata(params: {
     shareId: string;
     updatedShare: ShareRecord;
     updatedContextMd: string;
@@ -761,7 +769,7 @@ export class GcsFirestoreStorageProvider implements StorageProvider {
     return restoredContent;
   }
 
-  async updateShareExpiry(params: {
+  async updateShareMetadata(params: {
     shareId: string;
     updatedShare: ShareRecord;
     updatedContextMd: string;
@@ -771,7 +779,6 @@ export class GcsFirestoreStorageProvider implements StorageProvider {
     if (!isSafeStorageId(shareId)) {
       throw new Error('Invalid share identifier.');
     }
-
     const bucket = this.storage.bucket(this.bucketName);
     await Promise.all([
       bucket
@@ -781,7 +788,6 @@ export class GcsFirestoreStorageProvider implements StorageProvider {
         .file(this.blobObjectKey(shareId, 'manifest.json'))
         .save(updatedManifestJson, { contentType: 'application/json; charset=utf-8' }),
     ]);
-
     await this.firestore
       .collection(this.collectionName)
       .doc(shareId)

@@ -225,6 +225,18 @@ export function renderShareErrorSsrBody(params: {
   </main>`;
 }
 
+export function renderShareLockedSsrBody(params: {
+  shareId: string;
+  expiresAt: string;
+}): string {
+  return `<main class="mx-auto max-w-xl px-4 py-12 space-y-4" data-ziplink-ssr="locked" data-share-id="${escapeHtml(params.shareId)}">
+    <p><a href="/">ZipLink</a> · Password-protected share</p>
+    <h1>Password required</h1>
+    <p>This ZipLink share is protected with a password. Open this link in a browser and enter the password to inspect or download files.</p>
+    <p>Expires ${escapeHtml(params.expiresAt)}.</p>
+  </main>`;
+}
+
 export function injectSsrIntoIndexTemplate(
   templateHtml: string,
   params: {
