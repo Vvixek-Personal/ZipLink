@@ -43,6 +43,134 @@
         }
       },
       "required": ["uid", "email", "displayName", "photoURL", "createdAt", "updatedAt"]
+    },
+    "CloudShare": {
+      "title": "CloudShare",
+      "description": "Unlisted cloud-hosted ZipLink share metadata accessible across any device and network by its high-entropy shareId.",
+      "type": "object",
+      "properties": {
+        "shareId": {
+          "type": "string",
+          "description": "High-entropy URL-safe share identifier matching the document ID.",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the shared archive, PDF, or image collection.",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "kind": {
+          "type": "string",
+          "description": "Share workspace type.",
+          "enum": ["archive", "images", "document"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the share was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the share was last updated."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the share expires."
+        },
+        "expiresAtMs": {
+          "type": "integer",
+          "description": "Expiration timestamp in epoch milliseconds."
+        },
+        "expiryOption": {
+          "type": "string",
+          "description": "Selected link expiration duration.",
+          "enum": ["24h", "7d", "30d"]
+        },
+        "fileCount": {
+          "type": "integer",
+          "description": "Total number of files inside the share (1..500)."
+        },
+        "totalSizeBytes": {
+          "type": "integer",
+          "description": "Total uncompressed byte size of files in the share."
+        },
+        "compressedSizeBytes": {
+          "type": "integer",
+          "description": "Compressed/encrypted archive byte size stored across chunks."
+        },
+        "chunkCount": {
+          "type": "integer",
+          "description": "Number of ordered data chunks stored in the chunks subcollection (1..100)."
+        },
+        "isPasswordProtected": {
+          "type": "boolean",
+          "description": "Whether the archive payload is encrypted with AES-256-GCM."
+        },
+        "salt": {
+          "type": "string",
+          "description": "Base64 PBKDF2 salt when password-protected, or empty string.",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "iv": {
+          "type": "string",
+          "description": "Base64 AES-GCM IV when password-protected, or empty string.",
+          "minLength": 0,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "shareId",
+        "name",
+        "kind",
+        "createdAt",
+        "updatedAt",
+        "expiresAt",
+        "expiresAtMs",
+        "expiryOption",
+        "fileCount",
+        "totalSizeBytes",
+        "compressedSizeBytes",
+        "chunkCount",
+        "isPasswordProtected",
+        "salt",
+        "iv"
+      ]
+    },
+    "CloudShareChunk": {
+      "title": "CloudShareChunk",
+      "description": "Ordered base64 payload chunk of a cloud-hosted ZipLink archive, bounded below Firestore's 1 MiB document limit.",
+      "type": "object",
+      "properties": {
+        "shareId": {
+          "type": "string",
+          "description": "Parent CloudShare document ID.",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "index": {
+          "type": "integer",
+          "description": "Zero-based chunk index matching document ID c_<index>."
+        },
+        "data": {
+          "type": "string",
+          "description": "Base64-encoded slice of the compressed or encrypted archive payload.",
+          "minLength": 1,
+          "maxLength": 850000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the chunk was uploaded."
+        }
+      },
+      "required": ["shareId", "index", "data", "createdAt"]
     }
   },
   "firestore": {
@@ -51,6 +179,18 @@
         "$ref": "#/entities/UserProfile"
       },
       "description": "Owner-only user profile documents keyed by Firebase Auth UID."
+    },
+    "/shares/{shareId}": {
+      "schema": {
+        "$ref": "#/entities/CloudShare"
+      },
+      "description": "Unlisted cloud-hosted ZipLink share metadata keyed by a high-entropy shareId."
+    },
+    "/shares/{shareId}/chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/CloudShareChunk"
+      },
+      "description": "Ordered archive payload chunks belonging to a CloudShare document."
     }
   }
 }

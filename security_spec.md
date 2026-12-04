@@ -3,10 +3,10 @@
 ## 1. Data Invariants
 
 1. **Default-Deny Catch-All:** Every Firestore path not explicitly allowed by a hardened rule block is denied (`allow read, write: if false;`).
-2. **Strict Owner & PII Isolation (`/users/{userId}`):** User profile documents contain PII (`email`, `displayName`, `photoURL`). Only the authenticated user whose `request.auth.uid == userId` and `request.auth.token.email_verified == true` may `get`, `create`, `update`, or `delete` their own `/users/{userId}` document. `list` queries on `/users` are strictly denied so no user can enumerate other accounts.
-3. **Immutable Identity & Temporal Integrity:** On `create`, `uid == userId == request.auth.uid`, `createdAt == request.time`, and `updatedAt == request.time`. On `update`, `uid` and `createdAt` are immutable and `updatedAt == request.time`.
-4. **No Shadow Fields & Bounded Strings:** `keys().hasAll(...)` and `keys().hasOnly(...)` reject unapproved fields (`isAdmin`, `role`, `githubAccessToken`, etc.), and every string enforces `minLength`/`maxLength` from `firebase-blueprint.json`.
-5. **No Client Secrets or GitHub Tokens:** GitHub OAuth tokens, GitHub workspaces, staged ZIP files, and public share tokens are never stored in client-readable Firestore collections.
+2. **Strict Owner & PII Isolation (`/users/{userId}`):** User profile documents contain PII (`email`, `displayName`, `photoURL`). Only the authenticated user whose `request.auth.uid == userId` and `request.auth.token.email_verified == true` may `get`, `create`, `update`, or `delete` their own `/users/{userId}` document. `list` queries on `/users` are strictly denied.
+3. **No Public Directory (`list` Denied on `/shares` and `/chunks`):** Collection-level `list` queries on `/shares` and `/shares/{shareId}/chunks` are unconditionally denied (`allow list: if false;`) so no actor can enumerate or scrape unlisted shares.
+4. **High-Entropy Share ID & Immutable Snapshots (`/shares/{shareId}`):** Every `shareId` must match `^[A-Za-z0-9_-]{16,64}$`. Documents require exact keys (`hasAll` + `hasOnly`), bounded string lengths, server `request.time` timestamps (`createdAt == request.time`, `updatedAt == request.time`), and bounded expiration (`expiresAt > request.time` up to 32 days). Once created, shares are immutable (`update` and `delete` denied).
+5. **Master Gate & Chunk Integrity (`/shares/{shareId}/chunks/{chunkId}`):** Chunks must match `^c_[0-9]{1,3}$`, bind `chunkId == 'c_' + string(data.index)`, keep `data.size() <= 850000`, enforce `0 <= index < parent.chunkCount`, and verify the parent `/shares/{shareId}` exists (and is unexpired for reads).
 
 ## 2. Dirty Dozen Adversarial Payloads
 
@@ -14,13 +14,13 @@
 | --- | --- | --- |
 | 1 | Unauthenticated `get` on `/users/userA` | `PERMISSION_DENIED` |
 | 2 | Cross-user `get` by `userB` on `/users/userA` | `PERMISSION_DENIED` |
-| 3 | Cross-user `list` query on `/users` collection | `PERMISSION_DENIED` |
-| 4 | Unverified email (`email_verified: false`) attempting `create` on `/users/userA` | `PERMISSION_DENIED` |
-| 5 | Identity spoofing: `userA` writing `uid: "userB"` inside `/users/userA` | `PERMISSION_DENIED` |
-| 6 | Shadow field injection: `create` on `/users/userA` with `isAdmin: true` or `role: "admin"` | `PERMISSION_DENIED` |
-| 7 | Client timestamp spoofing: `create` with client-supplied `createdAt` != `request.time` | `PERMISSION_DENIED` |
-| 8 | Immutable field tampering: `update` changing `uid` or `createdAt` | `PERMISSION_DENIED` |
-| 9 | Missing `request.time` on `update` (`updatedAt` forged or omitted) | `PERMISSION_DENIED` |
-| 10 | Oversized string poisoning: `displayName` > 120 chars or `photoURL` > 512 chars or `email` > 320 chars | `PERMISSION_DENIED` |
-| 11 | Path ID poisoning: invalid characters in `userId` (`../etc`, spaces, > 128 chars) | `PERMISSION_DENIED` |
-| 12 | Cross-user `delete` or unauthorized collection write (e.g. `/workspaces/ws1` or `/test/connection`) | `PERMISSION_DENIED` |
+| 3 | Collection `list` query on `/shares` or `/users` | `PERMISSION_DENIED` |
+| 4 | Short or predictable `shareId` (`"abc123"`, `< 16` chars) on `/shares/abc123` | `PERMISSION_DENIED` |
+| 5 | Path ID poisoning (`../etc`, spaces, `> 64` chars) on `/shares/{shareId}` | `PERMISSION_DENIED` |
+| 6 | Shadow field injection (`isAdmin: true`, `owner: "x"`) on `/shares/{shareId}` | `PERMISSION_DENIED` |
+| 7 | Client timestamp spoofing (`createdAt != request.time` or `expiresAt <= request.time`) | `PERMISSION_DENIED` |
+| 8 | Overwriting or mutating an existing `/shares/{shareId}` via `update` or `delete` | `PERMISSION_DENIED` |
+| 9 | Oversized chunk payload (`data.size() > 850000`) or `compressedSizeBytes > 52428800` | `PERMISSION_DENIED` |
+| 10 | Orphaned chunk `create` when parent `/shares/{shareId}` does not exist | `PERMISSION_DENIED` |
+| 11 | Out-of-bounds chunk ID (`chunkId != 'c_' + string(index)` or `index >= parent.chunkCount`) | `PERMISSION_DENIED` |
+| 12 | Reading `/shares/{shareId}/chunks/c_0` after parent `expiresAt <= request.time` | `PERMISSION_DENIED` |
