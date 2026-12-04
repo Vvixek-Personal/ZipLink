@@ -3,24 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f6f7fa" />
+    <meta name="theme-color" content="#f7f8fc" />
     <title>ZipLink — A lighter file handoff</title>
     <meta
       name="description"
-      content="Turn a ZIP archive, PDF, or collection of images into a clean, temporary link anyone can browse, edit, and export with a deterministic context.md."
+      content="Safely extract ZIP archives into unlisted, expiring share pages with browsable files and a deterministic context.md."
     />
     <meta property="og:title" content="ZipLink — A lighter file handoff" />
     <meta
       property="og:description"
-      content="Turn a ZIP archive, PDF, or collection of images into a clean, temporary link anyone can browse, edit, and export with a deterministic context.md."
+      content="Safely extract ZIP archives into unlisted, expiring share pages with browsable files and a deterministic context.md."
     />
     <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script>
       (function () {
         try {
           var saved = localStorage.getItem('ziplink-theme');
-          var mode = saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system';
+          var mode = saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'light';
           var isDark =
             mode === 'dark' ||
             (mode === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -35,7 +35,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@400;500;600;650;700;750;800&display=swap"
       rel="stylesheet"
     />
   </head>

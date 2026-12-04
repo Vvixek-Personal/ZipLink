@@ -1,9 +1,7 @@
-export type ClassValue = string | number | boolean | null | undefined;
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
 
-export function cn(...inputs: ClassValue[]): string {
-  return inputs
-    .filter((value): value is string | number => typeof value === 'string' || typeof value === 'number')
-    .map((value) => String(value).trim())
-    .filter(Boolean)
-    .join(' ');
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
 }
+
