@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  CalendarPlus,
   Check,
   Copy,
   Download,
@@ -14,8 +15,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import type { UploadSuccessPayload } from '../shared/types.ts';
+import type { ExpiryOption, ExtendExpiryResponse, UploadSuccessPayload } from '../shared/types.ts';
 import { formatBytes } from '../shared/zipSecurity.ts';
+import { getExtendableExpiryOptions, getExpiryLabel } from '../shared/expiryTimer.ts';
 import { isPdfFilename } from '../shared/pdfUtils.ts';
 import { buildSuggestedPrompt } from '../utils/fileTree.ts';
 import {
@@ -51,6 +53,69 @@ export const UploadSuccess: React.FC<UploadSuccessProps> = ({
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [savingCard, setSavingCard] = useState(false);
+
+  const [liveExpiry, setLiveExpiry] = useState<{
+    expiresAt: string;
+    expiresAtMs?: number;
+    expiryOption: ExpiryOption;
+    serverNowMs?: number;
+  }>({
+    expiresAt: result.expiresAt,
+    expiresAtMs: result.expiresAtMs,
+    expiryOption: result.expiryOption,
+    serverNowMs: result.serverNowMs,
+  });
+  const [extendingOpen, setExtendingOpen] = useState(false);
+  const [extendingBusy, setExtendingBusy] = useState(false);
+  const [extendError, setExtendError] = useState<string | null>(null);
+  const [extendSuccessNote, setExtendSuccessNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLiveExpiry({
+      expiresAt: result.expiresAt,
+      expiresAtMs: result.expiresAtMs,
+      expiryOption: result.expiryOption,
+      serverNowMs: result.serverNowMs,
+    });
+    setExtendingOpen(false);
+    setExtendError(null);
+    setExtendSuccessNote(null);
+  }, [result.shareId, result.expiresAt, result.expiresAtMs, result.expiryOption, result.serverNowMs]);
+
+  const extendableOptions = getExtendableExpiryOptions(liveExpiry.expiryOption);
+
+  const handleExtendExpiry = async (targetOption: ExpiryOption) => {
+    if (extendingBusy) return;
+    setExtendingBusy(true);
+    setExtendError(null);
+    try {
+      const res = await fetch(`/api/shares/${encodeURIComponent(result.shareId)}/expiry`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${result.editToken}`,
+        },
+        body: JSON.stringify({ expiry: targetOption }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.share) {
+        throw new Error(body?.error || `Could not extend expiry (${res.status}).`);
+      }
+      const updated = (body as ExtendExpiryResponse).share;
+      setLiveExpiry({
+        expiresAt: updated.expiresAt,
+        expiresAtMs: updated.expiresAtMs,
+        expiryOption: updated.expiryOption,
+        serverNowMs: updated.serverNowMs,
+      });
+      setExtendingOpen(false);
+      setExtendSuccessNote(`Extended to ${getExpiryLabel(updated.expiryOption)}`);
+    } catch (err) {
+      setExtendError(err instanceof Error ? err.message : 'Failed to extend share expiry.');
+    } finally {
+      setExtendingBusy(false);
+    }
+  };
 
   const shareKind = detectShareKind(result.archiveName);
   const isSinglePdf = result.totalFiles === 1 && isPdfFilename(result.archiveName);
@@ -98,7 +163,7 @@ export const UploadSuccess: React.FC<UploadSuccessProps> = ({
         archiveName: result.archiveName,
         totalFiles: result.totalFiles,
         kind: shareKind,
-        expiresAt: result.expiresAt,
+        expiresAt: liveExpiry.expiresAt,
       });
     } finally {
       setSavingCard(false);
@@ -440,15 +505,80 @@ export const UploadSuccess: React.FC<UploadSuccessProps> = ({
             </div>
           </div>
 
-          {/* Live active countdown timer */}
-          <ExpiryTimer
-            variant="card"
-            expiresAt={result.expiresAt}
-            expiresAtMs={result.expiresAtMs}
-            createdAt={result.createdAt}
-            expiryOption={result.expiryOption}
-            serverNowMs={result.serverNowMs}
-          />
+          {/* Live active countdown timer + Extend expiry control */}
+          <div className="space-y-2">
+            <ExpiryTimer
+              variant="card"
+              expiresAt={liveExpiry.expiresAt}
+              expiresAtMs={liveExpiry.expiresAtMs}
+              createdAt={result.createdAt}
+              expiryOption={liveExpiry.expiryOption}
+              serverNowMs={liveExpiry.serverNowMs}
+              actionSlot={
+                extendableOptions.length > 0 ? (
+                  <button
+                    type="button"
+                    data-testid="extend-expiry-button"
+                    onClick={() => {
+                      setExtendError(null);
+                      setExtendingOpen((open) => !open);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--line-strong)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ink)] transition-colors hover:border-[var(--blue)] hover:text-[var(--blue-text)]"
+                  >
+                    <CalendarPlus className="h-3.5 w-3.5 text-[var(--blue-text)]" aria-hidden="true" />
+                    <span>Extend expiry</span>
+                  </button>
+                ) : extendSuccessNote ? (
+                  <span className="inline-flex items-center gap-1 rounded-[7px] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--green)]">
+                    <Check className="h-3 w-3" aria-hidden="true" />
+                    <span>{extendSuccessNote}</span>
+                  </span>
+                ) : null
+              }
+            />
+
+            {extendingOpen && extendableOptions.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[11px] border border-[var(--line)] bg-[var(--soft)] px-3.5 py-2.5 text-xs">
+                <span className="text-[var(--secondary)]">
+                  Extend without re-uploading:
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {extendableOptions.map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      disabled={extendingBusy}
+                      onClick={() => void handleExtendExpiry(opt)}
+                      className="rounded-[8px] bg-[var(--blue)] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[var(--blue-hover)] disabled:opacity-50"
+                    >
+                      {extendingBusy ? 'Updating…' : `Set to ${getExpiryLabel(opt)}`}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={extendingBusy}
+                    onClick={() => setExtendingOpen(false)}
+                    className="rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {extendSuccessNote && extendableOptions.length > 0 && !extendingOpen && (
+              <p className="flex items-center gap-1.5 text-xs font-medium text-[var(--green)]">
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{extendSuccessNote}.</span>
+              </p>
+            )}
+
+            {extendError && (
+              <p role="alert" className="text-xs text-[var(--danger)]">
+                {extendError}
+              </p>
+            )}
+          </div>
 
           {/* Context & manifest quick actions */}
           <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] text-[var(--muted)]">
@@ -529,10 +659,10 @@ export const UploadSuccess: React.FC<UploadSuccessProps> = ({
             </div>
           </details>
 
-          {/* Owner editing link */}
+          {/* Owner editing & expiry link */}
           <details className="border-t border-[var(--line)] pt-4">
             <summary className="flex cursor-pointer items-center justify-between gap-3 text-xs font-semibold text-[var(--ink)] list-none">
-              <span>Owner editing link &amp; token</span>
+              <span>Owner link &amp; token (edit files / extend expiry)</span>
               <span className="text-[11px] font-normal text-[var(--muted)]">
                 Keep this private
               </span>
@@ -673,7 +803,7 @@ export const UploadSuccess: React.FC<UploadSuccessProps> = ({
         totalFiles={result.totalFiles}
         totalBytes={result.totalExtractedBytes}
         kind={shareKind}
-        expiresAt={result.expiresAt}
+        expiresAt={liveExpiry.expiresAt}
       />
 
       <div aria-live="polite" className="sr-only">

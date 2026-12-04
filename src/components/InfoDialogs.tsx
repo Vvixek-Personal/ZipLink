@@ -62,14 +62,14 @@ export const InfoDialogs: React.FC<InfoDialogsProps> = ({
               {
                 n: '01',
                 Icon: CloudUpload,
-                h: 'Drop in your files',
-                p: 'Choose a ZIP archive, PDF, or a collection of images. Review any sensitive-filename warnings before publishing.',
+                h: 'Drop in files or folders',
+                p: 'Drop any files, whole folders, a ZIP archive, a PDF, or images. Multi-file and folder drops are zipped directly in your browser.',
               },
               {
                 n: '02',
                 Icon: Clock3,
-                h: 'Set a time limit',
-                p: 'Choose 24 hours, 7 days, or 30 days. Stored files and generated outputs are removed when the link expires.',
+                h: 'Set or extend expiration',
+                p: 'Choose 24 hours, 7 days, or 30 days—and extend active shares later with your owner token without re-uploading.',
               },
               {
                 n: '03',
@@ -90,8 +90,8 @@ export const InfoDialogs: React.FC<InfoDialogsProps> = ({
           <div className="info-note">
             <KeyRound size={18} />
             <span>
-              Keep your private owner links to edit text files, inspect diffs, restore originals, or
-              revoke a share early.
+              Keep your private owner links to edit text files, extend expiration, inspect diffs,
+              restore originals, or revoke a share early.
             </span>
           </div>
           <div className="dialog-actions">
@@ -163,14 +163,14 @@ export const InfoDialogs: React.FC<InfoDialogsProps> = ({
           </p>
           <div className="limit-table">
             {[
-              ['Upload formats', 'ZIP, PDF, PNG, JPG, WebP, GIF'],
+              ['Upload formats', 'Any files & folders (auto-zipped), ZIP, PDF, Images'],
               ['Maximum upload', formatBytes(maxCompressedBytes)],
               ['Extracted archive', formatBytes(maxExtractedBytes)],
               ['Files per archive', String(maxEntryCount)],
               ['Images per gallery', '30 images'],
               ['Inline text editing', `${formatBytes(maxTextPreviewBytes)} per file`],
               ['Context export budget', formatBytes(maxContextMdBytes)],
-              ['Link expiration', '24 hours, 7 days, or 30 days'],
+              ['Link expiration', '24h, 7d, or 30d (extendable by owner)'],
             ].map(([label, value]) => (
               <div key={label}>
                 <span>{label}</span>

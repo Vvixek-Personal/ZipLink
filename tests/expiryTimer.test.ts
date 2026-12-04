@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  canExtendExpiry,
   computeClockOffsetMs,
   computeExpiryCountdown,
   EXPIRY_DURATION_MS,
+  getExtendableExpiryOptions,
   resolveShareTimestamps,
 } from '../src/shared/expiryTimer.ts';
 
@@ -86,4 +88,12 @@ test('computeClockOffsetMs compensates for skewed local clocks and resolveShareT
   });
   assert.equal(resolved.totalDurationMs, EXPIRY_DURATION_MS['24h']);
   assert.equal(resolved.expiresAtMs, Date.parse('2026-12-03T12:00:00.000Z'));
+
+  assert.deepEqual(getExtendableExpiryOptions('24h'), ['7d', '30d']);
+  assert.deepEqual(getExtendableExpiryOptions('7d'), ['30d']);
+  assert.deepEqual(getExtendableExpiryOptions('30d'), []);
+  assert.equal(canExtendExpiry('24h', '7d'), true);
+  assert.equal(canExtendExpiry('7d', '30d'), true);
+  assert.equal(canExtendExpiry('7d', '24h'), false);
+  assert.equal(canExtendExpiry('30d', '30d'), false);
 });

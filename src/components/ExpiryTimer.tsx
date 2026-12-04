@@ -18,6 +18,7 @@ interface ExpiryTimerProps {
   serverNowMs?: number | null;
   variant?: 'card' | 'compact';
   onExpired?: () => void;
+  actionSlot?: React.ReactNode;
 }
 
 export const ExpiryTimer: React.FC<ExpiryTimerProps> = ({
@@ -28,6 +29,7 @@ export const ExpiryTimer: React.FC<ExpiryTimerProps> = ({
   serverNowMs,
   variant = 'compact',
   onExpired,
+  actionSlot,
 }) => {
   const clockOffsetMs = useMemo(
     () => computeClockOffsetMs(serverNowMs, Date.now()),
@@ -142,15 +144,18 @@ export const ExpiryTimer: React.FC<ExpiryTimerProps> = ({
             <span className={`font-medium ${tone.text}`}>{tone.label}</span>
           </div>
 
-          <span
-            data-testid="expiry-countdown-clock"
-            aria-live="off"
-            className={`font-mono text-sm sm:text-[15px] font-semibold tabular-nums tracking-[-0.02em] ${
-              countdown.isExpired ? 'text-[var(--danger)]' : 'text-[var(--ink)]'
-            }`}
-          >
-            {countdown.isExpired ? '00m 00s' : countdown.formattedClock}
-          </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {!countdown.isExpired && actionSlot}
+            <span
+              data-testid="expiry-countdown-clock"
+              aria-live="off"
+              className={`font-mono text-sm sm:text-[15px] font-semibold tabular-nums tracking-[-0.02em] ${
+                countdown.isExpired ? 'text-[var(--danger)]' : 'text-[var(--ink)]'
+              }`}
+            >
+              {countdown.isExpired ? '00m 00s' : countdown.formattedClock}
+            </span>
+          </div>
         </div>
 
         <div
@@ -202,7 +207,8 @@ export const ExpiryTimer: React.FC<ExpiryTimerProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {!countdown.isExpired && actionSlot}
           <span
             data-testid="expiry-countdown-clock"
             aria-live="off"

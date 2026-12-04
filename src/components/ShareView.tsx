@@ -2,9 +2,11 @@ import LoadingState from './LoadingState.tsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  CalendarPlus,
   Check,
   ChevronLeft,
   ChevronRight,
+  Code2,
   Copy,
   Download,
   ExternalLink,
@@ -28,6 +30,8 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import type {
+  ExpiryOption,
+  ExtendExpiryResponse,
   FileConflictPayload,
   FileOriginalPayload,
   FilePreviewPayload,
@@ -36,10 +40,12 @@ import type {
   ShareFileEntry,
 } from '../shared/types.ts';
 import { formatBytes } from '../shared/zipSecurity.ts';
+import { getExtendableExpiryOptions, getExpiryLabel } from '../shared/expiryTimer.ts';
 import { isPdfFilename } from '../shared/pdfUtils.ts';
 import { detectLanguageFromPath } from '../shared/language.ts';
 import {
   clampSidebarWidth,
+  formatUtcDate,
   SIDEBAR_WIDTH_DEFAULT,
   SIDEBAR_WIDTH_MAX,
   SIDEBAR_WIDTH_MIN,
@@ -53,6 +59,8 @@ import { ModalDialog } from './ConfirmModal.tsx';
 import { PdfReader } from './PdfReader.tsx';
 import { ExpiryTimer } from './ExpiryTimer.tsx';
 import { QrShareModal } from './QrShareModal.tsx';
+import { MarkdownPreview } from './MarkdownPreview.tsx';
+import { JsonTreeView } from './JsonTreeView.tsx';
 
 interface ShareViewProps {
   shareId: string;
@@ -69,7 +77,7 @@ type SelectedView =
   | { kind: 'manifest' }
   | { kind: 'file'; fileId: string };
 
-type FilePaneMode = 'preview' | 'edit' | 'diff';
+type FilePaneMode = 'preview' | 'source' | 'edit' | 'diff';
 type DiffTarget = 'draft-vs-saved' | 'saved-vs-original' | 'draft-vs-conflict';
 
 type PendingAction =
@@ -144,6 +152,16 @@ export const ShareView: React.FC<ShareViewProps> = ({
   const [selectedView, setSelectedView] = useState<SelectedView>({ kind: 'context' });
   const [contextMd, setContextMd] = useState<string | null>(null);
   const [manifestJson, setManifestJson] = useState<string | null>(null);
+  const [contextViewMode, setContextViewMode] = useState<'preview' | 'source'>('preview');
+  const [manifestViewMode, setManifestViewMode] = useState<'preview' | 'source'>('preview');
+
+  // Extend share expiry state
+  const [extendModalOpen, setExtendModalOpen] = useState(false);
+  const [extendTargetOption, setExtendTargetOption] = useState<ExpiryOption>('7d');
+  const [extendTokenInput, setExtendTokenInput] = useState('');
+  const [extendBusy, setExtendBusy] = useState(false);
+  const [extendError, setExtendError] = useState<string | null>(null);
+  const [extendSuccessBanner, setExtendSuccessBanner] = useState<string | null>(null);
 
   // File preview & editing state
   const [fileState, setFileState] = useState<{
@@ -775,6 +793,68 @@ export const ShareView: React.FC<ShareViewProps> = ({
     }
   };
 
+  const handleOpenExtendModal = () => {
+    const options = getExtendableExpiryOptions(share?.expiryOption);
+    if (options.length === 0) return;
+    setExtendTargetOption(options[0]);
+    setExtendError(null);
+    setExtendTokenInput('');
+    setExtendModalOpen(true);
+  };
+
+  const handleExtendExpirySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (extendBusy || !share) return;
+    const tokenToUse = canEdit && editToken ? editToken : extendTokenInput.trim();
+    if (!tokenToUse) {
+      setExtendError('Please enter your private owner token.');
+      return;
+    }
+
+    setExtendBusy(true);
+    setExtendError(null);
+    try {
+      const res = await fetch(`/api/shares/${encodeURIComponent(shareId)}/expiry`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenToUse}`,
+        },
+        body: JSON.stringify({ expiry: extendTargetOption }),
+      });
+
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.share) {
+        throw new Error(body?.error || `Failed to extend expiry (${res.status}).`);
+      }
+
+      const updated = (body as ExtendExpiryResponse).share;
+      setShare(updated);
+      if (!canEdit) {
+        setEditToken(tokenToUse);
+        setCanEdit(true);
+        setEditAuthError(null);
+        window.history.replaceState(
+          null,
+          '',
+          `/s/${encodeURIComponent(shareId)}#edit=${encodeURIComponent(tokenToUse)}`,
+        );
+      }
+      setContextMd(null);
+      setManifestJson(null);
+      void loadContextMd(true);
+      void loadManifestJson(true);
+
+      setExtendModalOpen(false);
+      setExtendTokenInput('');
+      setExtendSuccessBanner(`Extended to ${getExpiryLabel(updated.expiryOption)}`);
+    } catch (err) {
+      setExtendError(err instanceof Error ? err.message : 'Could not extend share expiry.');
+    } finally {
+      setExtendBusy(false);
+    }
+  };
+
   const shareImages = useMemo(
     () => (share ? share.files.filter((f) => SAFE_RASTER_IMAGE_EXT.test(f.relativePath)) : []),
     [share],
@@ -856,6 +936,13 @@ export const ShareView: React.FC<ShareViewProps> = ({
   const publicShareUrl = `${window.location.origin}/s/${encodeURIComponent(share.shareId)}`;
   const activeLanguage = activeFile ? detectLanguageFromPath(activeFile.relativePath) : null;
   const activeIsPdf = activeFile ? isPdfFilename(activeFile.relativePath) : false;
+  const isMarkdownFile = activeLanguage?.id === 'markdown';
+  const isJsonFile = activeLanguage?.id === 'json';
+  const hasRichPreview = isMarkdownFile || isJsonFile;
+  const isShowingCodeEditor = hasRichPreview
+    ? paneMode === 'source' || paneMode === 'edit'
+    : paneMode !== 'diff';
+  const extendableOptions = getExtendableExpiryOptions(share.expiryOption);
   const isOverPreviewLimit = activeFile ? activeFile.sizeBytes > maxTextPreviewBytes : false;
   const canEditActiveFile = Boolean(
     canEdit && activeFile && activeFile.isText && !isOverPreviewLimit && !fileState.error,
@@ -1026,6 +1113,27 @@ export const ShareView: React.FC<ShareViewProps> = ({
           expiryOption={share.expiryOption}
           serverNowMs={share.serverNowMs}
           onExpired={handleShareExpired}
+          actionSlot={
+            <div className="flex flex-wrap items-center gap-2">
+              {extendSuccessBanner && (
+                <span className="inline-flex items-center gap-1 rounded-[7px] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--green)]">
+                  <Check className="h-3 w-3" aria-hidden="true" />
+                  <span>{extendSuccessBanner}</span>
+                </span>
+              )}
+              {extendableOptions.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="extend-expiry-button"
+                  onClick={handleOpenExtendModal}
+                  className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--line-strong)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ink)] transition-colors hover:border-[var(--green)] hover:text-[var(--green)] focus-visible:outline-2 focus-visible:outline-[var(--green)]"
+                >
+                  <CalendarPlus className="h-3.5 w-3.5 text-[var(--green)]" aria-hidden="true" />
+                  <span>Extend expiry</span>
+                </button>
+              )}
+            </div>
+          }
         />
 
         <AnimatePresence initial={false}>
@@ -1215,19 +1323,55 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={wordWrap}
-                    onClick={() => setWordWrap((w) => !w)}
-                    className={`inline-flex items-center gap-1.5 rounded-[9px] border px-3 py-1.5 text-xs font-medium transition-colors ${
-                      wordWrap
-                        ? 'border-[var(--green)] bg-[var(--green-soft)] text-[var(--green)]'
-                        : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
-                    }`}
+                  <div
+                    role="tablist"
+                    aria-label="context.md view mode"
+                    className="inline-flex items-center rounded-[10px] border border-[var(--line)] bg-[var(--soft)] p-0.5"
                   >
-                    <WrapText className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{wordWrap ? 'Wrapped' : 'Wrap lines'}</span>
-                  </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={contextViewMode === 'preview'}
+                      onClick={() => setContextViewMode('preview')}
+                      className={`inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${
+                        contextViewMode === 'preview'
+                          ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Preview</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={contextViewMode === 'source'}
+                      onClick={() => setContextViewMode('source')}
+                      className={`inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${
+                        contextViewMode === 'source'
+                          ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Source</span>
+                    </button>
+                  </div>
+                  {contextViewMode === 'source' && (
+                    <button
+                      type="button"
+                      aria-pressed={wordWrap}
+                      onClick={() => setWordWrap((w) => !w)}
+                      className={`inline-flex items-center gap-1.5 rounded-[9px] border px-3 py-1.5 text-xs font-medium transition-colors ${
+                        wordWrap
+                          ? 'border-[var(--green)] bg-[var(--green-soft)] text-[var(--green)]'
+                          : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
+                      }`}
+                    >
+                      <WrapText className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{wordWrap ? 'Wrapped' : 'Wrap lines'}</span>
+                    </button>
+                  )}
                   {contextMd !== null && (
                     <button
                       type="button"
@@ -1262,6 +1406,15 @@ export const ShareView: React.FC<ShareViewProps> = ({
                 <div className="p-8 text-sm text-[var(--muted)]">
                   <LoadingState label="Loading context.md" />
                 </div>
+              ) : contextViewMode === 'preview' ? (
+                <MarkdownPreview
+                  content={contextMd}
+                  filePath="context.md"
+                  shareId={share.shareId}
+                  shareFiles={share.files}
+                  onSelectShareFile={(f) => guardedAction({ type: 'selectFile', file: f })}
+                  ariaLabel="Generated context.md rendered preview"
+                />
               ) : (
                 <CodeEditor
                   docKey={`context:${share.shareId}:${contextMd.length}`}
@@ -1270,7 +1423,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   readOnly={true}
                   wordWrap={wordWrap}
                   effectiveTheme={effectiveTheme}
-                  ariaLabel="Generated context.md preview"
+                  ariaLabel="Generated context.md source"
                 />
               )}
             </motion.div>
@@ -1305,20 +1458,56 @@ export const ShareView: React.FC<ShareViewProps> = ({
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={wordWrap}
-                    onClick={() => setWordWrap((w) => !w)}
-                    className={`inline-flex items-center gap-1.5 rounded-[9px] border px-3 py-1.5 text-xs font-medium transition-colors ${
-                      wordWrap
-                        ? 'border-[var(--green)] bg-[var(--green-soft)] text-[var(--green)]'
-                        : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
-                    }`}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div
+                    role="tablist"
+                    aria-label="manifest.json view mode"
+                    className="inline-flex items-center rounded-[10px] border border-[var(--line)] bg-[var(--soft)] p-0.5"
                   >
-                    <WrapText className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{wordWrap ? 'Wrapped' : 'Wrap lines'}</span>
-                  </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={manifestViewMode === 'preview'}
+                      onClick={() => setManifestViewMode('preview')}
+                      className={`inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${
+                        manifestViewMode === 'preview'
+                          ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Preview</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={manifestViewMode === 'source'}
+                      onClick={() => setManifestViewMode('source')}
+                      className={`inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${
+                        manifestViewMode === 'source'
+                          ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Source</span>
+                    </button>
+                  </div>
+                  {manifestViewMode === 'source' && (
+                    <button
+                      type="button"
+                      aria-pressed={wordWrap}
+                      onClick={() => setWordWrap((w) => !w)}
+                      className={`inline-flex items-center gap-1.5 rounded-[9px] border px-3 py-1.5 text-xs font-medium transition-colors ${
+                        wordWrap
+                          ? 'border-[var(--green)] bg-[var(--green-soft)] text-[var(--green)]'
+                          : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--line-strong)]'
+                      }`}
+                    >
+                      <WrapText className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{wordWrap ? 'Wrapped' : 'Wrap lines'}</span>
+                    </button>
+                  )}
                   {manifestJson !== null && (
                     <button
                       type="button"
@@ -1351,6 +1540,12 @@ export const ShareView: React.FC<ShareViewProps> = ({
                 <div className="p-8 text-sm text-[var(--muted)]">
                   <LoadingState label="Loading manifest.json" />
                 </div>
+              ) : manifestViewMode === 'preview' ? (
+                <JsonTreeView
+                  content={manifestJson}
+                  onSwitchToSource={() => setManifestViewMode('source')}
+                  ariaLabel="Generated manifest.json collapsible tree"
+                />
               ) : (
                 <CodeEditor
                   docKey={`manifest:${share.shareId}:${manifestJson.length}`}
@@ -1359,7 +1554,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                   readOnly={true}
                   wordWrap={wordWrap}
                   effectiveTheme={effectiveTheme}
-                  ariaLabel="Generated manifest.json preview"
+                  ariaLabel="Generated manifest.json source"
                 />
               )}
             </motion.div>
@@ -1501,6 +1696,23 @@ export const ShareView: React.FC<ShareViewProps> = ({
                           <span>Preview</span>
                         </button>
 
+                        {hasRichPreview && (
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={paneMode === 'source'}
+                            onClick={() => setPaneMode('source')}
+                            className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--green)] ${
+                              paneMode === 'source'
+                                ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+                                : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                            }`}
+                          >
+                            <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Source</span>
+                          </button>
+                        )}
+
                         {canEditActiveFile && (
                           <button
                             type="button"
@@ -1539,7 +1751,7 @@ export const ShareView: React.FC<ShareViewProps> = ({
                         )}
                       </div>
 
-                      {paneMode !== 'diff' && (
+                      {isShowingCodeEditor && (
                         <button
                           type="button"
                           aria-pressed={wordWrap}
@@ -1844,7 +2056,26 @@ export const ShareView: React.FC<ShareViewProps> = ({
                       </motion.div>
                     )}
                   </AnimatePresence>
-                  <div className={paneMode === 'diff' ? 'hidden' : 'block'}>
+                  {paneMode === 'preview' && isMarkdownFile && (
+                    <MarkdownPreview
+                      content={fileState.draftContent ?? fileState.savedContent ?? ''}
+                      filePath={activeFile.relativePath}
+                      shareId={share.shareId}
+                      shareFiles={share.files}
+                      onSelectShareFile={(targetFile) =>
+                        guardedAction({ type: 'selectFile', file: targetFile })
+                      }
+                      ariaLabel={`${activeFile.relativePath} rendered markdown preview`}
+                    />
+                  )}
+                  {paneMode === 'preview' && isJsonFile && (
+                    <JsonTreeView
+                      content={fileState.draftContent ?? fileState.savedContent ?? ''}
+                      onSwitchToSource={() => setPaneMode('source')}
+                      ariaLabel={`${activeFile.relativePath} collapsible JSON tree`}
+                    />
+                  )}
+                  <div className={isShowingCodeEditor ? 'block' : 'hidden'}>
                     <CodeEditor
                       ref={editorRef}
                       docKey={`${activeFile.id}:${docResetGen}`}
@@ -2033,6 +2264,110 @@ export const ShareView: React.FC<ShareViewProps> = ({
               className="rounded-[9px] bg-[var(--green)] px-4 py-2 text-xs font-semibold text-[var(--page)] hover:bg-[var(--green-hover)] disabled:opacity-50"
             >
               {unlockChecking ? 'Verifying...' : 'Unlock editing'}
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Modal: Extend share expiry via owner token */}
+      <ModalDialog
+        open={extendModalOpen}
+        title="Extend share expiry"
+        onClose={() => !extendBusy && setExtendModalOpen(false)}
+      >
+        <form onSubmit={(e) => void handleExtendExpirySubmit(e)} className="space-y-4">
+          <p className="text-sm text-[var(--muted)]">
+            Extend how long <strong className="text-[var(--ink)]">{share.archiveName}</strong> stays
+            active without re-uploading. Currently set to{' '}
+            <strong className="text-[var(--ink)]">{getExpiryLabel(share.expiryOption)}</strong>{' '}
+            (auto-deletes {formatUtcDate(share.expiresAt)}).
+          </p>
+
+          <div className="space-y-2">
+            <span className="block font-mono text-[10px] font-medium tracking-[0.09em] text-[var(--muted)] uppercase">
+              New expiration window
+            </span>
+            <div className="grid grid-cols-2 gap-2.5">
+              {extendableOptions.map((opt) => {
+                const selected = extendTargetOption === opt;
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setExtendTargetOption(opt)}
+                    className={`flex flex-col items-start gap-0.5 rounded-[11px] border p-3 text-left transition-colors ${
+                      selected
+                        ? 'border-[var(--green)] bg-[var(--green-soft)] text-[var(--ink)]'
+                        : 'border-[var(--line)] bg-[var(--surface)] text-[var(--secondary)] hover:border-[var(--line-strong)]'
+                    }`}
+                  >
+                    <span className="text-sm font-semibold text-[var(--ink)]">
+                      {getExpiryLabel(opt)}
+                    </span>
+                    <span className="font-mono text-[11px] text-[var(--muted)]">
+                      {opt === '7d' ? 'Keep live for 1 week' : 'Keep live for 1 month'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {canEdit && editToken ? (
+            <div className="flex items-center gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--soft)] px-3 py-2 text-xs text-[var(--secondary)]">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--green)]" aria-hidden="true" />
+              <span>Authenticated with owner token.</span>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <label
+                htmlFor="extend-expiry-owner-token"
+                className="block font-mono text-[10px] font-medium tracking-[0.09em] text-[var(--muted)] uppercase"
+              >
+                Owner token
+              </label>
+              <input
+                id="extend-expiry-owner-token"
+                type="password"
+                required
+                value={extendTokenInput}
+                onChange={(e) => setExtendTokenInput(e.target.value)}
+                placeholder="Paste private owner edit token"
+                className="h-[42px] w-full rounded-[10px] border border-[var(--line)] bg-[var(--soft)] px-3 font-mono text-xs text-[var(--ink)] outline-none focus:border-[var(--green)]"
+              />
+            </div>
+          )}
+
+          {extendError && (
+            <div
+              role="alert"
+              className="rounded-[10px] border border-[color-mix(in_srgb,var(--danger)_30%,var(--line))] bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]"
+            >
+              {extendError}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={extendBusy}
+              onClick={() => setExtendModalOpen(false)}
+              className="rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2 text-xs font-semibold text-[var(--ink)] hover:border-[var(--line-strong)]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={extendBusy || (!canEdit && !extendTokenInput.trim())}
+              className="inline-flex items-center gap-1.5 rounded-[9px] bg-[var(--green)] px-4 py-2 text-xs font-semibold text-[var(--page)] hover:bg-[var(--green-hover)] disabled:opacity-50"
+            >
+              <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                {extendBusy
+                  ? 'Extending…'
+                  : `Extend to ${getExpiryLabel(extendTargetOption)}`}
+              </span>
             </button>
           </div>
         </form>

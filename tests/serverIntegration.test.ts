@@ -6,6 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
 import { createZipLinkApp } from '../src/server/app.ts';
+import {
+  collectItemsFromFileList,
+  prepareClientUploadSelection,
+} from '../src/utils/clientZipBuilder.ts';
 
 interface StartedServer {
   baseUrl: string;
@@ -840,6 +844,7 @@ test('async route errors return safe 500 JSON instead of crashing the Express se
     getOriginalTextFileContent: async () => null,
     updateTextFile: async () => undefined,
     restoreOriginalFile: async () => null,
+    updateShareExpiry: async () => undefined,
     getContextMd: async () => null,
     getManifestJson: async () => null,
     deleteShare: async () => false,
@@ -1010,5 +1015,159 @@ test('GitHub imports enforce existing extraction limits and reject corrupt archi
     } finally {
       await srv.close();
     }
+  }
+});
+
+test('Owner can extend share expiry (24h -> 7d -> 30d), enforcing token auth, forward-only validation, and regenerating context/manifest', async () => {
+  const srv = await startTestServer();
+  try {
+    const t0 = Date.UTC(2026, 11, 3, 10, 0, 0);
+    srv.setNow(t0);
+
+    const zipBytes = zipSync({
+      'README.md': strToU8('# Extend Expiry Test\n'),
+      'data.json': strToU8('{"active":true}\n'),
+    });
+    const createRes = await uploadZip(srv.baseUrl, zipBytes, 'extend-demo.zip', '24h');
+    assert.equal(createRes.status, 201);
+    const created = await createRes.json();
+    assert.equal(created.expiryOption, '24h');
+
+    // Missing token -> 401
+    const noTokenRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expiry: '7d' }),
+    });
+    assert.equal(noTokenRes.status, 401);
+
+    // Wrong token -> 403
+    const badTokenRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer wrong-owner-token',
+      },
+      body: JSON.stringify({ expiry: '7d' }),
+    });
+    assert.equal(badTokenRes.status, 403);
+
+    // Same expiry (24h -> 24h) -> 400
+    const sameRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${created.editToken}`,
+      },
+      body: JSON.stringify({ expiry: '24h' }),
+    });
+    assert.equal(sameRes.status, 400);
+
+    // Advance 12 hours and extend 24h -> 7d
+    const t1 = t0 + 12 * 60 * 60 * 1000;
+    srv.setNow(t1);
+    const extend7dRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${created.editToken}`,
+      },
+      body: JSON.stringify({ expiry: '7d' }),
+    });
+    assert.equal(extend7dRes.status, 200);
+    const extended7d = await extend7dRes.json();
+    assert.equal(extended7d.share.expiryOption, '7d');
+    assert.equal(extended7d.share.expiresAtMs, t1 + 7 * 24 * 60 * 60 * 1000);
+
+    // Advance past original 24h mark (e.g. +36h from t0): share must still be alive!
+    srv.setNow(t0 + 36 * 60 * 60 * 1000);
+    const metaAfter24h = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}`);
+    assert.equal(metaAfter24h.status, 200);
+
+    // Shortening 7d -> 24h is rejected
+    const shortenRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${created.editToken}`,
+      },
+      body: JSON.stringify({ expiry: '24h' }),
+    });
+    assert.equal(shortenRes.status, 400);
+
+    // Extend 7d -> 30d via PATCH
+    const t2 = t0 + 48 * 60 * 60 * 1000;
+    srv.setNow(t2);
+    const extend30dRes = await fetch(`${srv.baseUrl}/api/shares/${created.shareId}/expiry`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${created.editToken}`,
+      },
+      body: JSON.stringify({ expiry: '30d' }),
+    });
+    assert.equal(extend30dRes.status, 200);
+    const extended30d = await extend30dRes.json();
+    assert.equal(extended30d.share.expiryOption, '30d');
+    assert.equal(extended30d.share.expiresAtMs, t2 + 30 * 24 * 60 * 60 * 1000);
+
+    // Verify manifest.json and context.md reflect the updated expiresAt timestamp
+    const manifestBody = await (
+      await fetch(`${srv.baseUrl}/s/${created.shareId}/manifest.json`)
+    ).json();
+    assert.equal(manifestBody.expiresAt, extended30d.share.expiresAt);
+    const contextBody = await (
+      await fetch(`${srv.baseUrl}/s/${created.shareId}/context.md`)
+    ).text();
+    assert(contextBody.includes(extended30d.share.expiresAt));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Browser-built multi-file and folder ZIP uploads extract cleanly on the server including 0-byte files', async () => {
+  const srv = await startTestServer();
+  try {
+    const f1 = new File(['# Docs\nSee [Config](./config.json)\n'], 'README.md', {
+      type: 'text/markdown',
+    });
+    Object.defineProperty(f1, 'webkitRelativePath', { value: 'demo-folder/README.md' });
+
+    const f2 = new File(['{\n  "feature": "folder-drop",\n  "enabled": true\n}\n'], 'config.json', {
+      type: 'application/json',
+    });
+    Object.defineProperty(f2, 'webkitRelativePath', { value: 'demo-folder/config.json' });
+
+    const f3 = new File([''], '.gitkeep', { type: 'text/plain' });
+    Object.defineProperty(f3, 'webkitRelativePath', { value: 'demo-folder/empty/.gitkeep' });
+
+    const collection = collectItemsFromFileList([f1, f2, f3], true);
+    const prepared = await prepareClientUploadSelection({
+      collection,
+      maxCompressedBytes: 50 * 1024 * 1024,
+      maxExtractedBytes: 200 * 1024 * 1024,
+      maxEntryCount: 500,
+    });
+
+    assert.equal(prepared.bundledInBrowser, true);
+    assert.equal(prepared.files[0].name, 'demo-folder.zip');
+
+    const form = new FormData();
+    form.append('archive', prepared.files[0]);
+    form.append('expiry', '7d');
+    const uploadRes = await fetch(`${srv.baseUrl}/api/shares`, {
+      method: 'POST',
+      body: form,
+    });
+    assert.equal(uploadRes.status, 201);
+    const payload = await uploadRes.json();
+    assert.equal(payload.archiveName, 'demo-folder.zip');
+    assert.equal(payload.totalFiles, 3);
+
+    const shareMeta = await (await fetch(`${srv.baseUrl}/api/shares/${payload.shareId}`)).json();
+    const paths = shareMeta.files.map((f: { relativePath: string }) => f.relativePath).sort();
+    assert.deepEqual(paths, ['README.md', 'config.json', 'empty/.gitkeep']);
+  } finally {
+    await srv.close();
   }
 });
