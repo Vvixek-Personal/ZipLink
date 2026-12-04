@@ -9,6 +9,7 @@ import {
   CloudUpload,
   FileArchive,
   FileText,
+  FolderUp,
   Grid2X2,
   Github,
   Image as ImageIcon,
@@ -31,9 +32,15 @@ import type {
 } from '../shared/types.ts';
 import { parseGitHubRepository } from '../shared/github.ts';
 import { formatBytes } from '../shared/zipSecurity.ts';
-import { inspectZipFileInBrowser } from '../shared/zipInspect.ts';
-import { hasPdfMagicHeader, isPdfFilename } from '../shared/pdfUtils.ts';
+import { isPdfFilename } from '../shared/pdfUtils.ts';
 import { SAFE_RASTER_IMAGE_EXT } from '../utils/qrShare.ts';
+import {
+  captureDroppedItemsSync,
+  collectItemsFromFileList,
+  prepareClientUploadSelection,
+  resolveDroppedItems,
+  type ResolvedDropCollection,
+} from '../utils/clientZipBuilder.ts';
 import { FlightArt, FolderArt, LockArt } from './Illustrations.tsx';
 import type { WorkspaceDialogKind } from './InfoDialogs.tsx';
 import LoadingState from './LoadingState.tsx';
@@ -61,8 +68,10 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
   onUploadSuccess,
 }) => {
   const fileInputId = useId();
+  const folderInputId = useId();
   const expirySelectId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
   const xhrRef = useRef<XMLHttpRequest | null>(null);
   const dragDepthRef = useRef(0);
   const busyRef = useRef(false);
@@ -71,6 +80,10 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
   const [githubUrl, setGithubUrl] = useState('');
   const [githubImporting, setGithubImporting] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
+  const [stagedCollection, setStagedCollection] = useState<ResolvedDropCollection | null>(null);
+  const [bundledInBrowser, setBundledInBrowser] = useState(false);
+  const [bundledSourceLabel, setBundledSourceLabel] = useState<string | null>(null);
+  const [bundledPathsPreview, setBundledPathsPreview] = useState<string[]>([]);
   const [expiry, setExpiry] = useState<ExpiryOption>('7d');
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
@@ -78,84 +91,67 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
   const [approved, setApproved] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [inspecting, setInspecting] = useState(false);
+  const [inspectLabel, setInspectLabel] = useState('Inspecting file structure...');
   const [count, setCount] = useState(0);
 
   const maxCompressedBytes = limits?.maxCompressedBytes ?? 50 * 1024 * 1024;
+  const maxExtractedBytes = limits?.maxExtractedBytes ?? 200 * 1024 * 1024;
   const maxEntryCount = limits?.maxEntryCount ?? 500;
   const maxLabel = formatBytes(maxCompressedBytes).replace('.0 MB', ' MB');
 
-  const pick = useCallback(
-    async (incoming: File[]) => {
-      if (busyRef.current || incoming.length === 0) return;
+  const pickCollection = useCallback(
+    async (collection: ResolvedDropCollection) => {
+      if (busyRef.current) return;
+      if (collection.items.length === 0 && !collection.hadDirectory) return;
       setError('');
-
-      const allImages = incoming.every((f) => SAFE_RASTER_IMAGE_EXT.test(f.name));
-      if (imagesOnly && !allImages) {
-        setError('Choose PNG, JPG, WebP, or GIF images for your gallery.');
-        return;
-      }
-      if (!allImages && (incoming.length !== 1 || !/\.(zip|pdf)$/i.test(incoming[0].name))) {
-        setError('Choose one ZIP or PDF, or select a group of images.');
-        return;
-      }
-      if (
-        incoming.length > 30 ||
-        incoming.reduce((sum, f) => sum + f.size, 0) > maxCompressedBytes
-      ) {
-        setError(`Keep the total under ${maxLabel}, with no more than 30 images.`);
-        return;
-      }
-      if (incoming.some((f) => f.size === 0)) {
-        setError('This file is empty. Please choose a different file.');
-        return;
-      }
 
       setGithubUrl('');
       setApproved(false);
       setWarnings([]);
       setInspecting(true);
+      setInspectLabel(
+        collection.items.length > 1 || collection.hadDirectory
+          ? 'Building ZIP archive in browser...'
+          : 'Inspecting file structure...',
+      );
       setFiles([]);
-      setCount(incoming.length);
+      setBundledInBrowser(false);
+      setBundledSourceLabel(null);
+      setBundledPathsPreview([]);
+      setCount(collection.items.length);
       busyRef.current = true;
 
       try {
-        if (/\.zip$/i.test(incoming[0].name)) {
-          const check = await inspectZipFileInBrowser(incoming[0]);
-          if (check.invalidEntries.length > 0) {
-            throw new Error(
-              'The archive contains unsafe file paths (such as ../ or absolute paths) and will be rejected.',
-            );
-          }
-          if (check.fileCount === 0) {
-            throw new Error('This ZIP is empty or unreadable. Try another archive.');
-          }
-          if (check.fileCount > maxEntryCount) {
-            throw new Error(`A share can contain up to ${maxEntryCount} files.`);
-          }
-          setCount(check.fileCount);
-          setWarnings(check.sensitiveWarnings);
-        } else if (isPdfFilename(incoming[0].name)) {
-          try {
-            const headBytes = new Uint8Array(await incoming[0].slice(0, 1024).arrayBuffer());
-            if (!hasPdfMagicHeader(headBytes)) {
-              throw new Error('This .pdf file does not begin with a valid %PDF- signature.');
-            }
-          } catch (pdfErr) {
-            if (pdfErr instanceof Error && pdfErr.message.includes('%PDF-')) {
-              throw pdfErr;
-            }
-          }
-          setCount(1);
-        }
-        setFiles(incoming);
+        const prepared = await prepareClientUploadSelection({
+          collection,
+          imagesOnly,
+          maxCompressedBytes,
+          maxExtractedBytes,
+          maxEntryCount,
+        });
+
+        setCount(prepared.fileCount);
+        setWarnings(prepared.sensitiveWarnings);
+        setBundledInBrowser(prepared.bundledInBrowser);
+        setBundledSourceLabel(prepared.sourceLabel);
+        setBundledPathsPreview(prepared.bundledPaths ?? []);
+        setFiles(prepared.files);
+        setStagedCollection(collection);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'This file could not be read.');
+        setError(err instanceof Error ? err.message : 'These files could not be read.');
       } finally {
         setInspecting(false);
         busyRef.current = false;
       }
     },
-    [imagesOnly, maxCompressedBytes, maxEntryCount, maxLabel],
+    [imagesOnly, maxCompressedBytes, maxExtractedBytes, maxEntryCount],
+  );
+
+  const pick = useCallback(
+    async (incoming: File[]) => {
+      await pickCollection(collectItemsFromFileList(incoming, false));
+    },
+    [pickCollection],
   );
 
   // Allow pasting images directly from clipboard into the workspace
@@ -221,11 +217,16 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
 
   const clear = () => {
     setFiles([]);
+    setStagedCollection(null);
+    setBundledInBrowser(false);
+    setBundledSourceLabel(null);
+    setBundledPathsPreview([]);
     setWarnings([]);
     setError('');
     setCount(0);
     setApproved(false);
     if (inputRef.current) inputRef.current.value = '';
+    if (folderInputRef.current) folderInputRef.current.value = '';
   };
 
   const handleUpload = (e: React.FormEvent) => {
@@ -323,7 +324,7 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
           </div>
           <div>
             <h2>Create a share</h2>
-            <p>Drop a file or paste a GitHub repository link.</p>
+            <p>Drop files, folders, a ZIP/PDF, or paste a GitHub repository link.</p>
           </div>
           <span className={`ready-pill ${processing ? 'is-working' : ''}`}>
             <i />
@@ -366,20 +367,39 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
         id={fileInputId}
         type="file"
         multiple
-        accept={
-          imagesOnly
-            ? 'image/png,image/jpeg,image/webp,image/gif'
-            : '.zip,.pdf,.png,.jpg,.jpeg,.webp,.gif'
-        }
+        accept={imagesOnly ? 'image/png,image/jpeg,image/webp,image/gif' : undefined}
         className="sr-only"
         tabIndex={-1}
         aria-label="Choose files to share"
         disabled={processing}
         onChange={(e) => {
-          void pick(Array.from(e.target.files ?? []));
+          const collected = collectItemsFromFileList(Array.from(e.target.files ?? []), false);
+          void pickCollection(collected);
           e.currentTarget.value = '';
         }}
       />
+
+      {!imagesOnly && (
+        <input
+          ref={folderInputRef}
+          id={folderInputId}
+          type="file"
+          multiple
+          {...({
+            webkitdirectory: '',
+            directory: '',
+          } as React.InputHTMLAttributes<HTMLInputElement>)}
+          className="sr-only"
+          tabIndex={-1}
+          aria-label="Choose a folder to share"
+          disabled={processing}
+          onChange={(e) => {
+            const collected = collectItemsFromFileList(Array.from(e.target.files ?? []), true);
+            void pickCollection(collected);
+            e.currentTarget.value = '';
+          }}
+        />
+      )}
 
       <div
         className={`dropzone ${dragging ? 'is-dragging' : ''} ${selected ? 'has-files' : ''} ${
@@ -402,48 +422,74 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
           e.preventDefault();
           dragDepthRef.current = 0;
           setDragging(false);
-          void pick(Array.from(e.dataTransfer.files));
+          const captured = captureDroppedItemsSync(e.dataTransfer);
+          void (async () => {
+            if (busyRef.current) return;
+            try {
+              const resolved = await resolveDroppedItems(captured, maxEntryCount);
+              await pickCollection(resolved);
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Could not read dropped items.');
+            }
+          })();
         }}
       >
         {!selected ? (
-          <button
-            type="button"
-            className="drop-target"
-            onClick={() => inputRef.current?.click()}
-            disabled={processing}
-            aria-label="Browse files or drop a file here"
-          >
-            {inspecting ? (
-              <div className="flex flex-col items-center justify-center py-6">
-                <LoadingState variant="Drive" label="Inspecting file structure..." />
-              </div>
-            ) : (
-              <>
-                <FolderArt image={imagesOnly} />
-                <strong>
-                  {dragging
-                    ? 'Drop it here'
-                    : imagesOnly
-                      ? 'Drop your images here'
-                      : 'Drag & drop your file here'}
-                </strong>
-                <span className="browse-line">
-                  or <b>browse files</b> on your device
-                </span>
-                <span className="file-formats">
-                  {(imagesOnly ? ['PNG', 'JPG', 'WEBP'] : ['ZIP', 'PDF', 'Images']).map((fmt) => (
-                    <span key={fmt}>{fmt}</span>
-                  ))}
-                  <i />
-                  Up to {maxLabel}
-                </span>
-              </>
+          <div className="flex flex-col items-center">
+            <button
+              type="button"
+              className="drop-target"
+              onClick={() => inputRef.current?.click()}
+              disabled={processing}
+              aria-label="Browse files or drop files and folders here"
+            >
+              {inspecting ? (
+                <div className="flex flex-col items-center justify-center py-6">
+                  <LoadingState variant="Drive" label={inspectLabel} />
+                </div>
+              ) : (
+                <>
+                  <FolderArt image={imagesOnly} />
+                  <strong>
+                    {dragging
+                      ? 'Drop files or folders here'
+                      : imagesOnly
+                        ? 'Drop your images here'
+                        : 'Drag & drop files or folders here'}
+                  </strong>
+                  <span className="browse-line">
+                    or <b>browse files</b> on your device
+                  </span>
+                  <span className="file-formats">
+                    {(imagesOnly
+                      ? ['PNG', 'JPG', 'WEBP']
+                      : ['Any files', 'Folders', 'ZIP', 'PDF', 'Images']
+                    ).map((fmt) => (
+                      <span key={fmt}>{fmt}</span>
+                    ))}
+                    <i />
+                    Up to {maxLabel}
+                  </span>
+                </>
+              )}
+            </button>
+            {!imagesOnly && !inspecting && (
+              <button
+                type="button"
+                disabled={processing}
+                onClick={() => folderInputRef.current?.click()}
+                className="mb-3 inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--secondary)] transition-colors hover:border-[var(--blue)] hover:text-[var(--blue-text)]"
+              >
+                <FolderUp size={13} />
+                <span>Select folder</span>
+              </button>
             )}
-          </button>
+          </div>
         ) : (
           <div className="selected-files">
             <span className="small-label">
-              <Check size={12} /> READY TO SHARE
+              <Check size={12} />{' '}
+              {bundledInBrowser ? 'ZIPPED IN BROWSER · READY TO SHARE' : 'READY TO SHARE'}
             </span>
             <div className="selected-preview">
               {imageFiles ? (
@@ -466,28 +512,79 @@ export const UploadDropzonePanel: React.FC<UploadDropzonePanelProps> = ({
               {formatBytes(files.reduce((sum, f) => sum + f.size, 0))}
               <span>·</span>
               {count} {count === 1 ? 'file' : 'files'}
+              {bundledInBrowser && (
+                <>
+                  <span>·</span>
+                  <span>{bundledSourceLabel || 'Auto-bundled'}</span>
+                </>
+              )}
             </p>
+            {bundledInBrowser && bundledPathsPreview.length > 0 && (
+              <div className="mt-1 flex max-w-full flex-wrap items-center justify-center gap-1 text-[11px] font-mono text-[var(--muted)]">
+                {bundledPathsPreview.slice(0, 3).map((p) => (
+                  <span
+                    key={p}
+                    className="max-w-[180px] truncate rounded-[6px] border border-[var(--line)] bg-[var(--soft)] px-1.5 py-0.5"
+                    title={p}
+                  >
+                    {p}
+                  </span>
+                ))}
+                {bundledPathsPreview.length > 3 && (
+                  <span className="rounded-[6px] px-1.5 py-0.5 text-[var(--muted)]">
+                    +{bundledPathsPreview.length - 3} more
+                  </span>
+                )}
+              </div>
+            )}
             {progress === null ? (
               <div className="selection-actions">
                 <button type="button" onClick={() => inputRef.current?.click()}>
                   <Paperclip size={13} />
                   <span>Change files</span>
                 </button>
-                {imageFiles && (
+                {(imageFiles || (!imagesOnly && stagedCollection !== null)) && (
                   <button
                     type="button"
                     onClick={() => {
                       const extraInput = document.createElement('input');
                       extraInput.type = 'file';
                       extraInput.multiple = true;
-                      extraInput.accept = 'image/png,image/jpeg,image/webp,image/gif';
-                      extraInput.onchange = () =>
-                        void pick([...files, ...Array.from(extraInput.files ?? [])]);
+                      if (imagesOnly) {
+                        extraInput.accept = 'image/png,image/jpeg,image/webp,image/gif';
+                      }
+                      extraInput.onchange = () => {
+                        const added = collectItemsFromFileList(
+                          Array.from(extraInput.files ?? []),
+                          false,
+                        );
+                        if (added.items.length > 0) {
+                          const prev = stagedCollection ?? {
+                            items: [],
+                            ignoredCount: 0,
+                            hadDirectory: false,
+                          };
+                          void pickCollection({
+                            items: [...prev.items, ...added.items],
+                            ignoredCount: prev.ignoredCount + added.ignoredCount,
+                            hadDirectory: prev.hadDirectory || added.hadDirectory,
+                          });
+                        }
+                      };
                       extraInput.click();
                     }}
                   >
                     <Plus size={13} />
-                    <span>Add</span>
+                    <span>Add files</span>
+                  </button>
+                )}
+                {!imagesOnly && (
+                  <button
+                    type="button"
+                    onClick={() => folderInputRef.current?.click()}
+                  >
+                    <FolderUp size={13} />
+                    <span>Choose folder</span>
                   </button>
                 )}
                 <button type="button" onClick={clear} aria-label="Remove selected files">
@@ -617,7 +714,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
           <h1>
             One drop. <span>One link.</span>
           </h1>
-          <p>Turn GitHub repos, archives, documents, and images into shareable links.</p>
+          <p>Turn folders, files, GitHub repos, archives, documents, and images into shareable links.</p>
         </div>
         <FlightArt />
       </section>

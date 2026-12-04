@@ -12,6 +12,24 @@ export const EXPIRY_LABELS: Record<ExpiryOption, string> = {
   '30d': '30 days',
 };
 
+const EXPIRY_RANK: Record<ExpiryOption, number> = {
+  '24h': 1,
+  '7d': 2,
+  '30d': 3,
+};
+
+export function getExtendableExpiryOptions(
+  current?: ExpiryOption | string | null,
+): ExpiryOption[] {
+  if (current === '24h') return ['7d', '30d'];
+  if (current === '7d') return ['30d'];
+  return [];
+}
+
+export function canExtendExpiry(current: ExpiryOption, target: ExpiryOption): boolean {
+  return EXPIRY_RANK[target] > EXPIRY_RANK[current];
+}
+
 export type ExpiryUrgency = 'normal' | 'soon' | 'critical' | 'expired';
 
 export interface ExpiryCountdownState {
@@ -70,10 +88,15 @@ export function resolveShareTimestamps(params: {
   const parsedCreated = params.createdAt ? Date.parse(params.createdAt) : Number.NaN;
   const createdAtMs = Number.isFinite(parsedCreated) ? parsedCreated : null;
 
+  const optionDurationMs = getExpiryDurationMs(params.expiryOption);
+  const rawSpanMs =
+    createdAtMs !== null && expiresAtMs > createdAtMs ? expiresAtMs - createdAtMs : null;
   const durationFromDates =
-    createdAtMs !== null && expiresAtMs > createdAtMs
-      ? expiresAtMs - createdAtMs
-      : getExpiryDurationMs(params.expiryOption);
+    rawSpanMs !== null
+      ? params.expiryOption && rawSpanMs > optionDurationMs
+        ? optionDurationMs
+        : rawSpanMs
+      : optionDurationMs;
 
   return {
     createdAtMs,

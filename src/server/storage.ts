@@ -114,6 +114,12 @@ export interface StorageProvider {
     updatedContextMd: string;
     updatedManifestJson: string;
   }): Promise<string | null>;
+  updateShareExpiry(params: {
+    shareId: string;
+    updatedShare: ShareRecord;
+    updatedContextMd: string;
+    updatedManifestJson: string;
+  }): Promise<void>;
   getContextMd(shareId: string): Promise<string | null>;
   getManifestJson(shareId: string): Promise<string | null>;
   deleteShare(shareId: string): Promise<boolean>;
@@ -393,6 +399,24 @@ export class LocalStorageProvider implements StorageProvider {
     );
     await this.writeShareMetadataAtomic(updatedShare);
     return restoredContent;
+  }
+
+  async updateShareExpiry(params: {
+    shareId: string;
+    updatedShare: ShareRecord;
+    updatedContextMd: string;
+    updatedManifestJson: string;
+  }): Promise<void> {
+    const { shareId, updatedShare, updatedContextMd, updatedManifestJson } = params;
+    if (!isSafeStorageId(shareId)) {
+      throw new Error('Invalid share identifier.');
+    }
+    await this.writeBlobAtomic(this.resolveBlobFilePath(shareId, 'context.md'), updatedContextMd);
+    await this.writeBlobAtomic(
+      this.resolveBlobFilePath(shareId, 'manifest.json'),
+      updatedManifestJson,
+    );
+    await this.writeShareMetadataAtomic(updatedShare);
   }
 
   async getContextMd(shareId: string): Promise<string | null> {
@@ -735,6 +759,36 @@ export class GcsFirestoreStorageProvider implements StorageProvider {
       });
 
     return restoredContent;
+  }
+
+  async updateShareExpiry(params: {
+    shareId: string;
+    updatedShare: ShareRecord;
+    updatedContextMd: string;
+    updatedManifestJson: string;
+  }): Promise<void> {
+    const { shareId, updatedShare, updatedContextMd, updatedManifestJson } = params;
+    if (!isSafeStorageId(shareId)) {
+      throw new Error('Invalid share identifier.');
+    }
+
+    const bucket = this.storage.bucket(this.bucketName);
+    await Promise.all([
+      bucket
+        .file(this.blobObjectKey(shareId, 'context.md'))
+        .save(updatedContextMd, { contentType: 'text/markdown; charset=utf-8' }),
+      bucket
+        .file(this.blobObjectKey(shareId, 'manifest.json'))
+        .save(updatedManifestJson, { contentType: 'application/json; charset=utf-8' }),
+    ]);
+
+    await this.firestore
+      .collection(this.collectionName)
+      .doc(shareId)
+      .set({
+        ...updatedShare,
+        expireAtDate: new Date(updatedShare.expiresAtMs),
+      });
   }
 
   async getContextMd(shareId: string): Promise<string | null> {

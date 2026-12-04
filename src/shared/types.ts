@@ -103,6 +103,10 @@ export interface SaveFileResponse {
   content: string;
 }
 
+export interface ExtendExpiryResponse {
+  share: PublicShareMetadata;
+}
+
 export interface FileConflictPayload {
   error: string;
   conflict: true;

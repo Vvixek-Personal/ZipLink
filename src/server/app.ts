@@ -33,6 +33,7 @@ import {
   validateArchiveEntryPath,
 } from '../shared/zipSecurity.ts';
 import { hasPdfMagicHeader, isPdfFilename } from '../shared/pdfUtils.ts';
+import { canExtendExpiry, getExtendableExpiryOptions } from '../shared/expiryTimer.ts';
 import {
   buildShareMarkdownDocument,
   DEFAULT_SSR_HTML_SHELL,
@@ -873,6 +874,77 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       res.json({ canEdit: true, shareId: share.shareId });
     }),
   );
+
+  // Extend share expiration using owner token (e.g. 24h -> 7d / 30d, or 7d -> 30d)
+  const handleExtendShareExpiry = asyncHandler(async (req: Request, res: Response) => {
+    const { shareId } = req.params;
+    if (!isSafeStorageId(shareId)) {
+      res.status(404).json({ error: 'Share link not found.' });
+      return;
+    }
+
+    const rawExpiry =
+      typeof req.body?.expiry === 'string' ? req.body.expiry.trim().toLowerCase() : '';
+    if (!isValidExpiryOption(rawExpiry)) {
+      res.status(400).json({
+        error: 'Please choose a valid expiration window ("7d" or "30d").',
+      });
+      return;
+    }
+
+    await withShareLock(shareId, async () => {
+      const share = await resolveActiveShareOrRespond(shareId, res);
+      if (!share) return;
+
+      if (!verifyEditAuthorizationOrRespond(req, res, share)) return;
+
+      if (share.expiryOption === '30d') {
+        res.status(400).json({
+          error: 'This share is already at the maximum 30-day expiration.',
+        });
+        return;
+      }
+
+      if (!canExtendExpiry(share.expiryOption, rawExpiry)) {
+        const allowed = getExtendableExpiryOptions(share.expiryOption);
+        res.status(400).json({
+          error: `Expiry can only be extended beyond ${share.expiryOption} (choose ${allowed.join(' or ')}).`,
+        });
+        return;
+      }
+
+      const currentNowMs = nowFn();
+      const resolved = resolveExpiryTimestamp(rawExpiry, currentNowMs);
+      const nextExpiresAtMs = Math.max(resolved.expiresAtMs, share.expiresAtMs + 1000);
+      const nextExpiresAt = new Date(nextExpiresAtMs).toISOString();
+
+      const nextShareBase: ShareRecord = {
+        ...share,
+        expiryOption: rawExpiry,
+        expiresAt: nextExpiresAt,
+        expiresAtMs: nextExpiresAtMs,
+      };
+
+      const { updatedShare, contextMd, manifestJson } = await rebuildGeneratedOutputsForShare(
+        nextShareBase,
+        share.files,
+      );
+
+      await storage.updateShareExpiry({
+        shareId: share.shareId,
+        updatedShare,
+        updatedContextMd: contextMd,
+        updatedManifestJson: manifestJson,
+      });
+
+      res.json({
+        share: stripPrivateShareFields(updatedShare, nowFn()),
+      });
+    });
+  });
+
+  app.post('/api/shares/:shareId/expiry', readDeleteLimiter, handleExtendShareExpiry);
+  app.patch('/api/shares/:shareId/expiry', readDeleteLimiter, handleExtendShareExpiry);
 
   // Safe escaped-text preview endpoint (returns JSON string, never raw HTML)
   app.get(
