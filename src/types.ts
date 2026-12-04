@@ -1,18 +1,22 @@
-export type ShareKind = "archive" | "images" | "document";
+import type { ExpiryOption } from './shared/types';
 
-export interface ShareRecord {
-  id: string;
+export type ShareKind = 'archive' | 'images' | 'document';
+
+export interface CloudShareRecord {
+  shareId: string;
   name: string;
   kind: ShareKind;
-  createdAt: number;
-  expiresAt: number;
+  createdAtMs: number;
+  expiresAtMs: number;
+  expiryOption: ExpiryOption;
   fileCount: number;
-  size: number;
-  data: Blob;
-  portable: boolean;
-  protection?: { salt: string; iv: string };
-  backup?: { data: Blob; protection?: { salt: string; iv: string } };
-  editedPaths?: string[];
+  totalSizeBytes: number;
+  compressedSizeBytes: number;
+  chunkCount: number;
+  isPasswordProtected: boolean;
+  salt: string;
+  iv: string;
+  shareUrl: string;
 }
 
 export interface WorkspaceFile {
@@ -23,6 +27,4 @@ export interface WorkspaceFile {
   edited?: boolean;
 }
 
-export type DialogKind =
-  "how" | "privacy" | "limits" | "images" | "pdf" | "qr" | null;
-
+export type DialogKind = 'how' | 'privacy' | 'limits' | 'images' | 'pdf' | 'qr' | null;

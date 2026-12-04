@@ -9,6 +9,7 @@ import multer from 'multer';
 import { zipSync } from 'fflate';
 import { loadConfig, type ZipLinkConfig } from './config.ts';
 import { downloadGitHubRepository } from './githubImport.ts';
+import { parseGitHubRepository } from '../shared/github.ts';
 import {
   createStorageProvider,
   GcsFirestoreStorageProvider,
@@ -167,7 +168,10 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
   storage: StorageProvider;
 }> {
   const config = loadConfig(options.config);
+  const explicitLocalTest = Boolean(options.storage || options.config?.dataDir);
   let storage = options.storage ?? createStorageProvider(config);
+  let isCloudClientMode = false;
+
   if (
     !options.storage &&
     storage instanceof GcsFirestoreStorageProvider &&
@@ -176,13 +180,17 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
     const check = await storage.verifyAvailable();
     if (!check.ok) {
       console.warn(
-        `[ZipLink] Auto-selected GCS/Firestore is unavailable in this environment (${check.reason}); falling back to local disk storage (${config.dataDir}).`,
+        `[ZipLink] Server GCS/Firestore unavailable (${check.reason}); using client Cloud Firestore mode (no local disk storage).`,
       );
-      storage = new LocalStorageProvider(config.dataDir);
-      config.storageDriver = 'local';
+      isCloudClientMode = true;
     }
+  } else if (!explicitLocalTest && config.storageDriver !== 'gcs') {
+    isCloudClientMode = true;
   }
-  await storage.init();
+
+  if (!isCloudClientMode) {
+    await storage.init();
+  }
 
   const nowFn = options.now ?? (() => Date.now());
   const signingSecret =
@@ -379,7 +387,7 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
-      storageDriver: storage.driverName,
+      storageDriver: isCloudClientMode ? 'firestore-client' : storage.driverName,
     });
   });
 
@@ -390,8 +398,102 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
       maxEntryCount: config.maxEntryCount,
       maxContextMdBytes: config.maxContextMdBytes,
       maxTextPreviewBytes: config.maxTextPreviewBytes,
-      storageDriver: storage.driverName,
+      storageDriver: isCloudClientMode ? 'firestore-client' : storage.driverName,
     });
+  });
+
+  // Stateless in-memory GitHub archive fetcher (never persists archives on local disk)
+  app.post(
+    '/api/github/fetch-zip',
+    uploadLimiter,
+    asyncHandler(async (req, res) => {
+      const rawUrl = typeof (req.body as { url?: unknown } | null)?.url === 'string'
+        ? (req.body as { url: string }).url
+        : '';
+      const repository = parseGitHubRepository(rawUrl);
+      if (!repository) {
+        res.status(400).json({
+          error: 'Paste a public repository URL such as https://github.com/owner/repo.',
+        });
+        return;
+      }
+      const { owner, repo } = repository;
+      const fetcher = options.githubFetch ?? fetch;
+      const signal = AbortSignal.timeout(90_000);
+      try {
+        const ghRes = await fetcher(`https://codeload.github.com/${owner}/${repo}/zip/HEAD`, {
+          signal,
+          redirect: 'error',
+          headers: { 'User-Agent': 'ZipLink', Accept: 'application/zip' },
+        });
+        if (!ghRes.ok) {
+          await ghRes.body?.cancel();
+          if (ghRes.status === 404) {
+            res.status(404).json({
+              error: 'Repository not found. Check the URL and make sure the repository is public.',
+            });
+            return;
+          }
+          if (ghRes.status === 429 || ghRes.status === 403) {
+            res.status(429).json({
+              error: 'GitHub is limiting requests. Please try again later.',
+            });
+            return;
+          }
+          res.status(502).json({ error: 'GitHub could not provide this repository.' });
+          return;
+        }
+        const declaredLen = Number(ghRes.headers.get('content-length') || 0);
+        if (declaredLen > config.maxCompressedBytes) {
+          await ghRes.body?.cancel();
+          res.status(413).json({
+            error: `Repository archive exceeds the ${formatBytes(config.maxCompressedBytes)} upload limit.`,
+          });
+          return;
+        }
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        if (!ghRes.body) {
+          res.status(502).json({ error: 'GitHub returned an empty archive.' });
+          return;
+        }
+        const reader = ghRes.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            total += value.byteLength;
+            if (total > config.maxCompressedBytes) {
+              await reader.cancel();
+              res.status(413).json({
+                error: `Repository archive exceeds the ${formatBytes(config.maxCompressedBytes)} upload limit.`,
+              });
+              return;
+            }
+            chunks.push(value);
+          }
+        }
+        const buf = Buffer.concat(chunks);
+        res.setHeader('Content-Type', 'application/zip');
+        res.setHeader('Content-Length', String(buf.length));
+        res.setHeader('Cache-Control', 'no-store');
+        res.send(buf);
+      } catch {
+        res.status(502).json({
+          error: 'Unable to download from GitHub right now. Try uploading a ZIP instead.',
+        });
+      }
+    }),
+  );
+
+  app.use('/api/shares', (req, res, next) => {
+    if (isCloudClientMode) {
+      res.status(501).json({
+        error: 'Local server storage is disabled. ZipLink shares are stored directly in Cloud Firestore.',
+      });
+      return;
+    }
+    next();
   });
 
   async function lookupActiveShare(
@@ -1795,7 +1897,11 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
   app.get(
     '/s/:shareId',
     readDeleteLimiter,
-    asyncHandler(async (req, res) => {
+    asyncHandler(async (req, res, next) => {
+      if (isCloudClientMode && !wantsPlainMarkdown(req)) {
+        next();
+        return;
+      }
       setPublicReadCors(res);
       const result = await lookupActiveShare(req.params.shareId);
       const baseUrl = resolveBaseUrl(req);

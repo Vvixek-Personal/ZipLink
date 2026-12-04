@@ -22,6 +22,7 @@ import {
   LockKeyhole,
   PanelLeftClose,
   PanelLeftOpen,
+  QrCode,
   RotateCcw,
   Save,
   Search,
@@ -58,6 +59,33 @@ for (const [name, definition] of Object.entries({
   markdown,
 }))
   hljs.registerLanguage(name, definition);
+
+type HljsNode = string | { kind?: string; scope?: string; children?: HljsNode[] };
+
+function renderHljsNodes(nodes: HljsNode[], keyPrefix = "h"): React.ReactNode[] {
+  return nodes.map((node, index) => {
+    const key = `${keyPrefix}-${index}`;
+    if (typeof node === "string") {
+      return node;
+    }
+    const scope = node.scope || node.kind;
+    const className = scope
+      ? scope
+          .split(".")
+          .filter(Boolean)
+          .map((part) => `hljs-${part}`)
+          .join(" ")
+      : undefined;
+    const children = node.children ? renderHljsNodes(node.children, key) : null;
+    return className ? (
+      <span key={key} className={className}>
+        {children}
+      </span>
+    ) : (
+      <span key={key}>{children}</span>
+    );
+  });
+}
 
 function FileIcon({ path, size = 16 }: { path: string; size?: number }) {
   if (/\.(png|jpe?g|webp|gif|avif)$/i.test(path))
@@ -169,7 +197,7 @@ export function WorkspaceViewer({
   onBack,
   onNotify,
   onShare,
-  onPersist,
+  onQr,
   onDirtyChange,
 }: {
   initialFiles: WorkspaceFile[];
@@ -181,7 +209,7 @@ export function WorkspaceViewer({
   onBack: () => void;
   onNotify: (message: string, error?: boolean) => void;
   onShare: (files: WorkspaceFile[]) => void;
-  onPersist?: (files: WorkspaceFile[]) => Promise<void>;
+  onQr?: () => void;
 }) {
   const [files, setFiles] = useState(initialFiles);
   const [selected, setSelected] = useState(
@@ -285,14 +313,9 @@ export function WorkspaceViewer({
         : file,
     );
     try {
-      await onPersist?.(next);
       setFiles(next);
       setText(draft);
-      onNotify(
-        onPersist
-          ? "Changes saved on this device. Copy a new link to share this version."
-          : "Changes saved in your workspace.",
-      );
+      onNotify("Changes staged. Click Share updated link to publish a new cloud version.");
     } catch (error) {
       onNotify((error as Error).message, true);
     } finally {
@@ -352,7 +375,7 @@ export function WorkspaceViewer({
       : documentTab === "manifest"
         ? "manifest.json"
         : selected;
-  const highlighted = useMemo(() => {
+  const highlightedNodes = useMemo(() => {
     const ext = displayPath.split(".").pop() || "";
     const language = (
       {
@@ -369,13 +392,12 @@ export function WorkspaceViewer({
         md: "markdown",
       } as Record<string, string>
     )[ext];
-    // The highlighter escapes uploaded source; HTML and scripts are never executed.
-    return language
-      ? hljs.highlight(displayText, { language }).value
-      : displayText
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;");
+    if (!language) return displayText;
+    const result = hljs.highlight(displayText, { language }) as unknown as {
+      _emitter?: { rootNode?: { children?: HljsNode[] } };
+    };
+    const children = result._emitter?.rootNode?.children;
+    return children ? renderHljsNodes(children) : displayText;
   }, [displayText, displayPath]);
   const filteredTree = useMemo(
     () =>
@@ -442,6 +464,16 @@ export function WorkspaceViewer({
           </div>
         </div>
         <div className="viewer-page-actions">
+          {onQr && (
+            <button
+              className="secondary-button"
+              onClick={onQr}
+              type="button"
+            >
+              <QrCode size={15} />
+              <span>QR code</span>
+            </button>
+          )}
           <button
             className="secondary-button"
             onClick={async () => {
@@ -470,7 +502,13 @@ export function WorkspaceViewer({
             ) : (
               <Link2 size={16} />
             )}
-            <span>{sharing ? "Preparing share..." : "Share workspace"}</span>
+            <span>
+              {sharing
+                ? "Uploading to cloud..."
+                : files.some((file) => file.edited)
+                  ? "Share updated link"
+                  : "Share workspace"}
+            </span>
           </button>
         </div>
       </div>
@@ -535,7 +573,7 @@ export function WorkspaceViewer({
             </div>
             <div className="explorer-note">
               <LockKeyhole size={12} />
-              Processed on your device
+              Cloud-hosted snapshot
             </div>
           </aside>
         )}
@@ -703,7 +741,7 @@ export function WorkspaceViewer({
                   <span>Changes from original</span>
                   {active?.edited && (
                     <button
-                      onClick={async () => {
+                      onClick={() => {
                         if (
                           !window.confirm(
                             "Restore this file to the original upload?",
@@ -715,13 +753,8 @@ export function WorkspaceViewer({
                             ? { ...file, blob: file.original, edited: false }
                             : file,
                         );
-                        try {
-                          await onPersist?.(next);
-                          setFiles(next);
-                          onNotify("Original file restored.");
-                        } catch (error) {
-                          onNotify((error as Error).message, true);
-                        }
+                        setFiles(next);
+                        onNotify("Original file restored in workspace.");
                       }}
                     >
                       <RotateCcw size={13} />
@@ -785,10 +818,7 @@ export function WorkspaceViewer({
                     ))}
                   </div>
                   <pre>
-                    <code
-                      className="hljs"
-                      dangerouslySetInnerHTML={{ __html: highlighted }}
-                    />
+                    <code className="hljs">{highlightedNodes}</code>
                   </pre>
                 </div>
               )

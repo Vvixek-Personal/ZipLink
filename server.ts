@@ -114,12 +114,14 @@ async function startServer() {
 
   const httpServer = app.listen(config.port, config.host, () => {
     console.log(
-      `[ZipLink] Listening on http://${config.host}:${config.port} (storage=${storage.driverName})`,
+      `[ZipLink] Listening on http://${config.host}:${config.port} (mode=${config.storageDriver === 'gcs' ? storage.driverName : 'cloud-firestore'})`,
     );
-    // Run initial expired share sweep without delaying port readiness
-    storage.purgeExpiredShares().catch((err) => {
-      console.error('[ZipLink] Initial share cleanup error:', err instanceof Error ? err.message : err);
-    });
+    if (config.storageDriver === 'gcs') {
+      // Run initial expired share sweep without delaying port readiness
+      storage.purgeExpiredShares().catch((err) => {
+        console.error('[ZipLink] Initial share cleanup error:', err instanceof Error ? err.message : err);
+      });
+    }
   });
 
   httpServer.on('error', (err) => {
@@ -127,12 +129,14 @@ async function startServer() {
     process.exit(1);
   });
 
-  const cleanupTimer = setInterval(() => {
-    storage.purgeExpiredShares().catch((err) => {
-      console.error('[ZipLink] Scheduled share cleanup error:', err instanceof Error ? err.message : err);
-    });
-  }, config.cleanupIntervalMs);
-  cleanupTimer.unref();
+  if (config.storageDriver === 'gcs') {
+    const cleanupTimer = setInterval(() => {
+      storage.purgeExpiredShares().catch((err) => {
+        console.error('[ZipLink] Scheduled share cleanup error:', err instanceof Error ? err.message : err);
+      });
+    }, config.cleanupIntervalMs);
+    cleanupTimer.unref();
+  }
 }
 
 startServer().catch((err) => {

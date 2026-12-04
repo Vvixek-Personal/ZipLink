@@ -8,6 +8,7 @@ import {
   ChevronRight,
   CircleHelp,
   Clock3,
+  Cloud,
   CloudUpload,
   Code2,
   Command,
@@ -20,8 +21,8 @@ import {
   FolderClosed,
   FolderOpen,
   FolderPlus,
+  Globe,
   Grid2X2,
-  HardDrive,
   Image as ImageIcon,
   Info,
   Link2,
@@ -29,18 +30,16 @@ import {
   LockKeyhole,
   Monitor,
   Moon,
-  MoreHorizontal,
   Plus,
   QrCode,
   Search,
   ShieldCheck,
   Sun,
-  Trash2,
   Upload,
   X,
 } from "lucide-react";
-import { Github } from "./components/GithubIcon";
 import QRCode from "qrcode";
+import { Github } from "./components/GithubIcon";
 import {
   BrandMark,
   FlightArt,
@@ -52,34 +51,31 @@ import LoadingState from "./components/LoadingState";
 import { ShineBorder } from "./components/ShineBorder";
 import { ExpiryTimer } from "./components/ExpiryTimer";
 import { WorkspaceViewer } from "./components/WorkspaceViewer";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import {
   collectDroppedFiles,
   copyText,
-  createShare,
-  deleteShare,
+  createCloudShare,
   exampleFiles,
+  fetchCloudShareMeta,
   formatBytes,
-  getShareUrl,
-  getShares,
   importGitHub,
-  openShare,
+  openCloudShare,
   prepareFiles,
-  readLocationShare,
   timeLeft,
-  unpackZip,
-  updateShare,
 } from "./lib/shares";
-import type { ExpiryOption } from "./shared/types";
-import type { DialogKind, ShareRecord, WorkspaceFile } from "./types";
+import { saveShareCardPng } from "./utils/qrShare";
+import type { CloudShareRecord, DialogKind, WorkspaceFile } from "./types";
 
 type Theme = "light" | "dark" | "system";
 type ViewerState = {
   files: WorkspaceFile[];
   title: string;
-  share?: ShareRecord;
+  share?: CloudShareRecord;
   password?: string;
   example?: boolean;
 };
+
 const rise = {
   initial: { opacity: 0, y: 14 },
   animate: { opacity: 1, y: 0 },
@@ -89,15 +85,36 @@ const rise = {
   },
 };
 
+function extractRouteShareId(): string | null {
+  const pathMatch = window.location.pathname.match(/^\/s\/([^/]+)/);
+  if (pathMatch) {
+    return decodeURIComponent(pathMatch[1]);
+  }
+  const queryId = new URLSearchParams(window.location.search).get("share");
+  return queryId ? queryId.trim() : null;
+}
+
+function formatFriendlyError(error: unknown, fallback: string): string {
+  const raw = error instanceof Error ? error.message : String(error || "");
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw) as { error?: string };
+    if (parsed && typeof parsed.error === "string") {
+      if (parsed.error.includes("Missing or insufficient permissions")) {
+        return "Cloud sharing permissions are unavailable right now. Make sure Firestore rules are deployed for this project.";
+      }
+      return parsed.error;
+    }
+  } catch {
+    // Not a JSON FirestoreErrorInfo payload
+  }
+  return raw;
+}
+
 function AppContent() {
   const [page, setPage] = useState<
     "workspace" | "viewer" | "success" | "loading" | "error"
-  >(() =>
-    new URLSearchParams(window.location.search).has("share") ||
-    /^\/s\/[^/]+/.test(window.location.pathname)
-      ? "loading"
-      : "workspace",
-  );
+  >(() => (extractRouteShareId() ? "loading" : "workspace"));
   const [theme, setTheme] = useState<Theme>(() => {
     try {
       const saved = localStorage.getItem("ziplink-theme");
@@ -111,6 +128,7 @@ function AppContent() {
   const [tab, setTab] = useState<"files" | "github">("files");
   const [githubUrl, setGithubUrl] = useState("");
   const [selected, setSelected] = useState<WorkspaceFile[]>([]);
+  const [rawZipBlob, setRawZipBlob] = useState<Blob | undefined>(undefined);
   const [selectionName, setSelectionName] = useState("");
   const [days, setDays] = useState(7);
   const [passwordEnabled, setPasswordEnabled] = useState(false);
@@ -121,13 +139,9 @@ function AppContent() {
   const [busy, setBusy] = useState(false);
   const [busyLabel, setBusyLabel] = useState("");
   const [formError, setFormError] = useState("");
-  const [shares, setShares] = useState<ShareRecord[]>([]);
-  const [recentQuery, setRecentQuery] = useState("");
-  const [showAll, setShowAll] = useState(false);
   const [viewer, setViewer] = useState<ViewerState | null>(null);
   const [viewerDirty, setViewerDirty] = useState(false);
-  const [success, setSuccess] = useState<ShareRecord | null>(null);
-  const [shareUrl, setShareUrl] = useState("");
+  const [success, setSuccess] = useState<CloudShareRecord | null>(null);
   const [copied, setCopied] = useState(false);
   const [toast, setToast] = useState<{
     message: string;
@@ -135,14 +149,12 @@ function AppContent() {
   } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
-  const [lockedShare, setLockedShare] = useState<ShareRecord | null>(null);
+  const [lockedShare, setLockedShare] = useState<CloudShareRecord | null>(null);
   const [unlockPassword, setUnlockPassword] = useState("");
   const [unlockError, setUnlockError] = useState("");
-  const [qrTarget, setQrTarget] = useState<ShareRecord | null>(null);
+  const [qrTarget, setQrTarget] = useState<CloudShareRecord | null>(null);
   const [qrImage, setQrImage] = useState("");
   const [qrError, setQrError] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState<ShareRecord | null>(null);
-  const [rowMenu, setRowMenu] = useState<string | null>(null);
   const [routeError, setRouteError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
@@ -159,130 +171,102 @@ function AppContent() {
     setToast({ message, error });
     toastTimer.current = setTimeout(() => setToast(null), 4500);
   };
-  const refreshShares = () =>
-    getShares()
-      .then(setShares)
-      .catch((error) => notify(error.message, true));
-  const basePath = () =>
-    window.location.pathname.startsWith("/s/") ? "/" : window.location.pathname;
+
   const goHome = () => {
     if (
       viewerDirty &&
       !window.confirm("Discard your unsaved changes and leave this workspace?")
-    )
+    ) {
       return false;
+    }
     setViewerDirty(false);
     setPage("workspace");
     setDialog(null);
     setSuccess(null);
-    setRowMenu(null);
-    window.history.pushState({}, "", basePath());
+    setLockedShare(null);
+    window.history.pushState({}, "", "/");
     window.scrollTo({ top: 0, behavior: "smooth" });
     return true;
   };
-  const goToRecents = () => {
-    if (page !== "workspace" && !goHome()) return;
-    setTimeout(
-      () =>
-        document
-          .getElementById("recent-shares")
-          ?.scrollIntoView({ behavior: "smooth", block: "center" }),
-      80,
-    );
-  };
 
-  const showRecord = async (
-    record: ShareRecord,
+  const openCloudRecord = async (
+    record: CloudShareRecord,
     secret = "",
     updateLocation = true,
   ) => {
     if (
       viewerDirty &&
-      !window.confirm("Discard your unsaved changes and open another share?")
-    )
-      return;
-    if (record.expiresAt <= Date.now()) {
-      notify("This share has expired. Create a fresh share to continue.", true);
+      !window.confirm("Discard your unsaved changes and open this share?")
+    ) {
       return;
     }
-    if (record.protection && !secret) {
+    if (record.expiresAtMs <= Date.now()) {
+      throw new Error(
+        "This share link has expired. Ask the sender for a fresh link.",
+      );
+    }
+    if (record.isPasswordProtected && !secret) {
       setLockedShare(record);
       setUnlockPassword("");
       setUnlockError("");
+      setPage("workspace");
       return;
     }
     try {
-      const files = await openShare(record, secret);
-      setViewer({ files, title: record.name, share: record, password: secret });
+      setBusyLabel("Loading cloud share...");
+      const files = await openCloudShare({
+        record,
+        password: secret,
+        onProgress: setBusyLabel,
+      });
+      setViewer({
+        files,
+        title: record.name,
+        share: record,
+        password: secret,
+      });
       setPage("viewer");
       setLockedShare(null);
-      setRowMenu(null);
       if (
         updateLocation &&
-        new URLSearchParams(window.location.search).get("share") !== record.id
-      )
+        window.location.pathname !== `/s/${record.shareId}`
+      ) {
         window.history.pushState(
           {},
           "",
-          `${window.location.pathname}?share=${record.id}`,
+          `/s/${encodeURIComponent(record.shareId)}`,
         );
+      }
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (error) {
-      if (record.protection) setUnlockError((error as Error).message);
-      else notify((error as Error).message, true);
+      const msg = formatFriendlyError(error, "Could not open this cloud share.");
+      if (record.isPasswordProtected) {
+        setUnlockError(msg);
+      } else {
+        throw new Error(msg);
+      }
     }
   };
 
   useEffect(() => {
-    void refreshShares();
     const loadRoute = async () => {
-      const serverShareMatch = window.location.pathname.match(/^\/s\/([^/]+)/);
-      const hasQueryShare = new URLSearchParams(window.location.search).has("share");
-      if (!hasQueryShare && !serverShareMatch) {
+      const shareId = extractRouteShareId();
+      if (!shareId) {
         setPage("workspace");
         return;
       }
       setPage("loading");
+      setBusyLabel("Connecting to cloud share...");
       try {
-        if (hasQueryShare) {
-          const record = await readLocationShare();
-          if (record) {
-            if (record.expiresAt < Date.now())
-              throw new Error(
-                "This share has expired. Ask the sender for a fresh link.",
-              );
-            if (record.protection) {
-              setLockedShare(record);
-              setPage("workspace");
-            } else {
-              const files = await openShare(record);
-              setViewer({ files, title: record.name, share: record });
-              setPage("viewer");
-            }
-          }
-          return;
-        }
-        if (serverShareMatch) {
-          const shareId = decodeURIComponent(serverShareMatch[1]);
-          const metaRes = await fetch(`/api/shares/${encodeURIComponent(shareId)}`);
-          if (!metaRes.ok) {
-            const payload = await metaRes.json().catch(() => null);
-            throw new Error(
-              payload?.error || "This share link is unavailable or has expired.",
-            );
-          }
-          const meta = await metaRes.json();
-          const zipRes = await fetch(`/api/shares/${encodeURIComponent(shareId)}/download.zip`);
-          if (!zipRes.ok) {
-            throw new Error("Could not load files for this share.");
-          }
-          const zipBlob = await zipRes.blob();
-          const files = await unpackZip(zipBlob);
-          setViewer({ files, title: meta.archiveName || `${shareId}.zip` });
-          setPage("viewer");
-        }
+        const record = await fetchCloudShareMeta(shareId);
+        await openCloudRecord(record, "", false);
       } catch (error) {
-        setRouteError((error as Error).message);
+        setRouteError(
+          formatFriendlyError(
+            error,
+            "This share link is unavailable or has expired.",
+          ),
+        );
         setPage("error");
       }
     };
@@ -319,14 +303,12 @@ function AppContent() {
       }
       if (event.key === "Escape") {
         setThemeMenu(false);
-        setRowMenu(null);
       }
     };
     const onClick = (event: MouseEvent) => {
-      if (!themeRef.current?.contains(event.target as Node))
+      if (!themeRef.current?.contains(event.target as Node)) {
         setThemeMenu(false);
-      if (!(event.target as HTMLElement).closest(".row-menu-wrap"))
-        setRowMenu(null);
+      }
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("click", onClick);
@@ -342,6 +324,7 @@ function AppContent() {
       setTimeout(() => searchInput.current?.focus(), 80);
     }
   }, [searchOpen]);
+
   useEffect(() => {
     if (!copied) return;
     const timeout = setTimeout(() => setCopied(false), 2500);
@@ -353,26 +336,23 @@ function AppContent() {
     let cancelled = false;
     setQrImage("");
     setQrError("");
-    getShareUrl(qrTarget)
-      .then(async (url) => {
-        if (!qrTarget.portable)
-          throw new Error(
-            "This share is stored on this device only. Download the ZIP to send it to someone else.",
-          );
-        if (url.length > 2200)
-          throw new Error(
-            "This share contains more data than a QR code can hold. Copy its portable link instead; it includes all of your files.",
-          );
-        const image = await QRCode.toDataURL(url, {
-          width: 300,
-          margin: 2,
-          color: { dark: "#192c56", light: "#ffffff" },
-          errorCorrectionLevel: "M",
-        });
+    QRCode.toDataURL(qrTarget.shareUrl, {
+      width: 320,
+      margin: 2,
+      color: { dark: "#192c56", light: "#ffffff" },
+      errorCorrectionLevel: "M",
+    })
+      .then((image) => {
         if (!cancelled) setQrImage(image);
       })
       .catch((error) => {
-        if (!cancelled) setQrError(error.message);
+        if (!cancelled) {
+          setQrError(
+            error instanceof Error
+              ? error.message
+              : "Could not generate QR code.",
+          );
+        }
       });
     return () => {
       cancelled = true;
@@ -384,6 +364,7 @@ function AppContent() {
       file.path,
     ),
   );
+
   const handleSelection = async (
     list: FileList | File[] | null,
     kind?: "images" | "pdf",
@@ -407,9 +388,11 @@ function AppContent() {
     setFormError("");
     try {
       const prepared = await prepareFiles(files);
-      if (!prepared.length)
+      if (!prepared.files.length) {
         throw new Error("This archive is empty. Add a file and try again.");
-      setSelected(prepared);
+      }
+      setSelected(prepared.files);
+      setRawZipBlob(prepared.rawZipBlob);
       setTab("files");
       setSensitiveApproved(false);
       const folderName = files[0].webkitRelativePath?.split("/")[0];
@@ -424,13 +407,15 @@ function AppContent() {
       );
       setDialog(null);
       if (page !== "workspace") goHome();
-      if (kind)
+      if (kind) {
         notify(
-          `${prepared.length === 1 ? "Your file is" : `${prepared.length} files are`} ready. Create a link when you're ready.`,
+          `${prepared.files.length === 1 ? "Your file is" : `${prepared.files.length} files are`} ready. Create a cloud link when you're ready.`,
         );
+      }
     } catch (error) {
-      setFormError((error as Error).message);
-      notify((error as Error).message, true);
+      const msg = formatFriendlyError(error, "Could not prepare selected files.");
+      setFormError(msg);
+      notify(msg, true);
     } finally {
       operation.current = false;
       setBusy(false);
@@ -448,8 +433,9 @@ function AppContent() {
         (event.target as HTMLElement).matches(
           'input, textarea, [contenteditable="true"]',
         )
-      )
+      ) {
         return;
+      }
       if (event.clipboardData?.files.length) {
         event.preventDefault();
         void handleSelection(event.clipboardData.files);
@@ -470,17 +456,21 @@ function AppContent() {
   const finishShare = async (
     files: WorkspaceFile[],
     name: string,
-    expiration: number,
+    expirationDays: number,
     secret: string,
+    existingZipBlob?: Blob,
   ) => {
-    setBusyLabel(
-      secret ? "Encrypting your files..." : "Preparing your handoff...",
-    );
-    const record = await createShare(files, name, expiration, secret);
-    const url = await getShareUrl(record);
+    const record = await createCloudShare({
+      files,
+      name,
+      days: expirationDays,
+      password: secret,
+      rawZipBlob: existingZipBlob,
+      onProgress: setBusyLabel,
+    });
     setSuccess(record);
-    setShareUrl(url);
     setCopied(false);
+    setViewerDirty(false);
     setViewer({
       files: files.map((file) => ({
         ...file,
@@ -492,8 +482,7 @@ function AppContent() {
       password: secret,
     });
     setPage("success");
-    await refreshShares();
-    window.history.pushState({}, "", window.location.pathname);
+    window.history.pushState({}, "", `/s/${encodeURIComponent(record.shareId)}`);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -523,16 +512,24 @@ function AppContent() {
           result.name,
           days,
           passwordEnabled ? password : "",
+          result.rawZipBlob,
         );
-      } else
+      } else {
         await finishShare(
           selected,
           selectionName,
           days,
           passwordEnabled ? password : "",
+          rawZipBlob,
         );
+      }
     } catch (error) {
-      setFormError((error as Error).message);
+      const msg = formatFriendlyError(
+        error,
+        "Cloud upload failed. Please try again.",
+      );
+      setFormError(msg);
+      notify(msg, true);
     } finally {
       operation.current = false;
       setBusy(false);
@@ -543,8 +540,9 @@ function AppContent() {
     if (
       viewerDirty &&
       !window.confirm("Discard your unsaved changes and open the example?")
-    )
+    ) {
       return;
+    }
     setViewerDirty(false);
     setViewer({
       files: exampleFiles(),
@@ -556,31 +554,17 @@ function AppContent() {
     setSearchOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
-  const copyRecord = async (record: ShareRecord) => {
-    try {
-      await copyText(await getShareUrl(record));
-      notify(
-        record.portable
-          ? "Portable link copied. Your files travel with the link."
-          : "Local link copied. This link opens only on this device.",
-      );
-    } catch (error) {
-      notify((error as Error).message, true);
-    }
-  };
-  const openQr = (record: ShareRecord) => {
+
+  const openQr = (record: CloudShareRecord) => {
     setQrTarget(record);
     setDialog("qr");
   };
-  const filteredShares = shares.filter((share) =>
-    share.name.toLowerCase().includes(recentQuery.toLowerCase()),
-  );
-  const visibleShares = showAll ? filteredShares : filteredShares.slice(0, 3);
+
   const ThemeIcon = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
   const searchActions = [
     {
-      name: "Create a new share",
-      detail: "Upload files or import a repository",
+      name: "Create a new cloud share",
+      detail: "Upload files or import a GitHub repository",
       icon: CloudUpload,
       action: () => {
         if (goHome()) setTimeout(() => fileInput.current?.click(), 60);
@@ -588,28 +572,22 @@ function AppContent() {
     },
     {
       name: "Image gallery",
-      detail: "A beautiful home for your images",
+      detail: "A clean gallery link for your images",
       icon: ImageIcon,
       action: () => setDialog("images"),
     },
     {
       name: "PDF workspace",
-      detail: "Open and share a document",
+      detail: "Share and inspect a PDF document",
       icon: FileText,
       action: () => setDialog("pdf"),
     },
     {
       name: "Explore an example project",
-      detail: "Browse, edit, and export code",
+      detail: "Browse, edit, and share code",
       icon: Code2,
       action: openExample,
     },
-    ...shares.map((share) => ({
-      name: share.name,
-      detail: `${share.fileCount} file${share.fileCount === 1 ? "" : "s"} - ${timeLeft(share.expiresAt)}`,
-      icon: FileArchive,
-      action: () => void showRecord(share),
-    })),
   ].filter((action) =>
     `${action.name} ${action.detail}`
       .toLowerCase()
@@ -621,7 +599,7 @@ function AppContent() {
       <header className="topbar">
         <div className="topbar-inner content-width">
           <a
-            href={window.location.pathname}
+            href="/"
             className="brand"
             onClick={(event) => {
               event.preventDefault();
@@ -640,7 +618,6 @@ function AppContent() {
               <FolderClosed size={15} />
               Workspace
             </button>
-            <button onClick={goToRecents}>Recent shares</button>
           </nav>
           <div className="topbar-actions">
             <button
@@ -711,14 +688,14 @@ function AppContent() {
               <div className="hero-text">
                 <div className="eyebrow">
                   <i />
-                  YOUR SHARING WORKSPACE
+                  CLOUD FILE SHARING
                 </div>
                 <h1>
-                  One drop. <span>One link.</span>
+                  One drop. <span>One cloud link.</span>
                 </h1>
                 <p>
-                  Good things are meant to be shared. Files, projects, and
-                  everything in between.
+                  Share ZIP archives, folders, PDFs, and images online. Opens on
+                  any device and any network.
                 </p>
               </div>
               <FlightArt />
@@ -742,16 +719,16 @@ function AppContent() {
                         <CloudUpload size={22} strokeWidth={1.7} />
                       </span>
                       <div>
-                        <h2>Create a share</h2>
-                        <p>A small upload. A world of possibilities.</p>
+                        <h2>Create a cloud share</h2>
+                        <p>Upload once. Share across every device and network.</p>
                       </div>
                       <span className={`ready-status ${busy ? "working" : ""}`}>
                         <i />
                         {busy
-                          ? "Working"
+                          ? "Uploading"
                           : selected.length
                             ? "Files ready"
-                            : "Ready when you are"}
+                            : "Cloud ready"}
                       </span>
                     </div>
 
@@ -830,8 +807,12 @@ function AppContent() {
                             void collectDroppedFiles(event.dataTransfer)
                               .then((files) => handleSelection(files))
                               .catch((error) => {
-                                setFormError(error.message);
-                                notify(error.message, true);
+                                const msg = formatFriendlyError(
+                                  error,
+                                  "Could not read dropped files.",
+                                );
+                                setFormError(msg);
+                                notify(msg, true);
                               });
                           }}
                         >
@@ -842,12 +823,13 @@ function AppContent() {
                                   <Check size={15} />
                                   {selected.length === 1
                                     ? "Your file is ready"
-                                    : `${selected.length} files, ready to go`}
+                                    : `${selected.length} files, ready to upload`}
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setSelected([]);
+                                    setRawZipBlob(undefined);
                                     setFormError("");
                                   }}
                                   disabled={busy}
@@ -882,13 +864,14 @@ function AppContent() {
                                       className="icon-button"
                                       disabled={busy}
                                       aria-label={`Remove ${file.path}`}
-                                      onClick={() =>
+                                      onClick={() => {
+                                        setRawZipBlob(undefined);
                                         setSelected(
                                           selected.filter(
                                             (_, i) => i !== index,
                                           ),
-                                        )
-                                      }
+                                        );
+                                      }}
                                     >
                                       <X size={14} />
                                     </button>
@@ -924,7 +907,7 @@ function AppContent() {
                                 <strong>
                                   {dragging
                                     ? "A little closer. Drop them here."
-                                    : "Drop your files. We will do the rest."}
+                                    : "Drop your files. We will host them."}
                                 </strong>
                               </button>
                               <div className="browse-line">
@@ -961,10 +944,10 @@ function AppContent() {
                                     ? "Drive"
                                     : "Surfer"
                                 }
-                                label={busyLabel || "Preparing your handoff..."}
+                                label={busyLabel || "Uploading to cloud..."}
                               />
                               <span>
-                                Keeping every file in its right place.
+                                Syncing your files to cloud storage.
                               </span>
                             </div>
                           )}
@@ -981,10 +964,10 @@ function AppContent() {
                           <span className="github-large-icon">
                             <Github size={30} strokeWidth={1.4} />
                           </span>
-                          <h3>A whole project. One simple link.</h3>
+                          <h3>A whole project. One cloud link.</h3>
                           <p>
-                            Import a public repository, with its structure
-                            intact.
+                            Import a public repository and publish an instant
+                            share link with QR code.
                           </p>
                           <label htmlFor="github-url">
                             GitHub repository URL
@@ -1066,7 +1049,7 @@ function AppContent() {
                             <span />
                           </button>
                         </div>
-                        <p>A little extra peace of mind.</p>
+                        <p>Encrypted before reaching the cloud.</p>
                       </div>
                     </div>
                     <AnimatePresence>
@@ -1154,16 +1137,16 @@ function AppContent() {
                       )}
                       <span>
                         {busy
-                          ? busyLabel || "Preparing your share..."
-                          : "Create share link"}
+                          ? busyLabel || "Uploading to cloud..."
+                          : "Create cloud share link"}
                       </span>
                       {!busy && <ArrowRight size={17} />}
                     </button>
                   </div>
                   <div className="upload-panel-footer">
                     <span>
-                      <ShieldCheck size={13} />
-                      Unlisted by default. Yours to control.
+                      <Globe size={13} />
+                      Cloud-hosted. Accessible from any device.
                     </span>
                     <button type="button" onClick={() => setDialog("limits")}>
                       Upload limits
@@ -1192,7 +1175,7 @@ function AppContent() {
                     <span>3 tools</span>
                   </div>
                   <p className="toolkit-intro">
-                    A few good tools. A smoother handoff.
+                    A few good tools. A smoother cloud handoff.
                   </p>
                   <div className="tool-list">
                     <button
@@ -1231,7 +1214,7 @@ function AppContent() {
                       </span>
                       <span className="tool-copy">
                         <strong>Code explorer</strong>
-                        <span>Browse, edit, and export your projects.</span>
+                        <span>Browse, edit, and share your projects.</span>
                       </span>
                       <ChevronRight size={16} className="tool-arrow" />
                     </button>
@@ -1239,12 +1222,12 @@ function AppContent() {
                   <div className="toolkit-note">
                     <QrCode size={18} />
                     <span>
-                      One link. Ready for the next person.
+                      QR codes for every ZIP, PDF, and gallery.
                       <br />
-                      <small>Small files travel right inside your link.</small>
+                      <small>Scan from any phone or network to open.</small>
                     </span>
                     <button
-                      aria-label="Learn about portable sharing"
+                      aria-label="Learn about cloud sharing"
                       onClick={() => setDialog("how")}
                     >
                       <ArrowUpRight size={15} />
@@ -1261,14 +1244,14 @@ function AppContent() {
                       PRIVATE BY DESIGN
                     </span>
                     <strong>
-                      Your files.
+                      Unlisted cloud links.
                       <br />
                       Your peace of mind.
                     </strong>
                     <span>
                       No accounts. No public directories.
                       <br />
-                      Just a link, and a little more control.
+                      Encrypted cloud handoffs on your terms.
                     </span>
                   </div>
                   <LockArt />
@@ -1276,198 +1259,21 @@ function AppContent() {
                 </button>
               </motion.aside>
             </div>
-
-            <motion.section
-              className="recent-section"
-              id="recent-shares"
-              {...rise}
-              transition={{ ...rise.transition, delay: 0.22 }}
-            >
-              <div className="recent-heading">
-                <div>
-                  <h2>
-                    Recent shares
-                    <span className="recent-count">
-                      {shares.length.toString().padStart(2, "0")}
-                    </span>
-                  </h2>
-                  <p>Pick up where you left off.</p>
-                </div>
-                <div className="recent-actions">
-                  {shares.length > 0 && (
-                    <div className="recent-search">
-                      <Search size={13} />
-                      <input
-                        aria-label="Search recent shares"
-                        placeholder="Find a share..."
-                        value={recentQuery}
-                        onChange={(event) => setRecentQuery(event.target.value)}
-                      />
-                    </div>
-                  )}
-                  {shares.length > 3 ? (
-                    <button
-                      className="text-button"
-                      onClick={() => setShowAll(!showAll)}
-                    >
-                      {showAll ? "Show less" : "View all"}
-                      <ArrowRight size={13} />
-                    </button>
-                  ) : (
-                    <span className="device-note">
-                      <Monitor size={12} />
-                      Stored on this device
-                    </span>
-                  )}
-                </div>
-              </div>
-              {shares.length === 0 ? (
-                <div className="empty-recents">
-                  <span className="empty-recents-icon">
-                    <FolderOpen size={25} strokeWidth={1.3} />
-                  </span>
-                  <div>
-                    <strong>A clean slate. A fresh start.</strong>
-                    <p>Your shared files will find a home right here.</p>
-                  </div>
-                  <button onClick={openExample}>
-                    Explore an example
-                    <ArrowUpRight size={14} />
-                  </button>
-                </div>
-              ) : (
-                <div className="recent-table">
-                  <div className="recent-table-heading">
-                    <span>NAME</span>
-                    <span>LINK TYPE</span>
-                    <span>EXPIRES</span>
-                    <span />
-                  </div>
-                  {visibleShares.map((share) => (
-                    <div
-                      className={`recent-row ${share.expiresAt < Date.now() ? "expired" : ""}`}
-                      key={share.id}
-                    >
-                      <button
-                        className="recent-file"
-                        onClick={() => void showRecord(share)}
-                      >
-                        <span className={`recent-file-icon ${share.kind}`}>
-                          {share.kind === "images" ? (
-                            <ImageIcon size={20} />
-                          ) : share.kind === "document" ? (
-                            <FileText size={20} />
-                          ) : (
-                            <FileArchive size={20} />
-                          )}
-                        </span>
-                        <span>
-                          <strong>
-                            {share.name}
-                            {share.protection && <LockKeyhole size={11} />}
-                          </strong>
-                          <small>
-                            {share.fileCount} file
-                            {share.fileCount !== 1 ? "s" : ""}
-                            <i />
-                            {formatBytes(share.size)}
-                            <i />
-                            {Date.now() - share.createdAt < 60000
-                              ? "Just now"
-                              : new Date(share.createdAt).toLocaleDateString(
-                                  undefined,
-                                  { month: "short", day: "numeric" },
-                                )}
-                          </small>
-                        </span>
-                      </button>
-                      <span
-                        className={`link-type ${share.portable ? "portable" : ""}`}
-                      >
-                        <i />
-                        {share.portable ? "Portable link" : "This device"}
-                      </span>
-                      <span className="expiry-cell">
-                        <Clock3 size={12} />
-                        {timeLeft(share.expiresAt)}
-                      </span>
-                      <div className="recent-row-actions">
-                        <button
-                          className="icon-button"
-                          aria-label={`Copy link for ${share.name}`}
-                          title="Copy link"
-                          onClick={() => void copyRecord(share)}
-                        >
-                          <Link2 size={15} />
-                        </button>
-                        <button
-                          className="icon-button"
-                          aria-label={`QR code for ${share.name}`}
-                          title="Show QR code"
-                          onClick={() => openQr(share)}
-                        >
-                          <QrCode size={15} />
-                        </button>
-                        <div className="row-menu-wrap">
-                          <button
-                            className="icon-button"
-                            aria-label={`More actions for ${share.name}`}
-                            aria-expanded={rowMenu === share.id}
-                            onClick={() =>
-                              setRowMenu(rowMenu === share.id ? null : share.id)
-                            }
-                          >
-                            <MoreHorizontal size={17} />
-                          </button>
-                          {rowMenu === share.id && (
-                            <div className="row-menu">
-                              <button
-                                onClick={() => {
-                                  void showRecord(share);
-                                  setRowMenu(null);
-                                }}
-                              >
-                                <FolderOpen size={14} />
-                                Open workspace
-                              </button>
-                              <button
-                                className="danger"
-                                onClick={() => {
-                                  setDeleteTarget(share);
-                                  setRowMenu(null);
-                                }}
-                              >
-                                <Trash2 size={14} />
-                                Remove from device
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                  {visibleShares.length === 0 && (
-                    <p className="no-share-results">
-                      No shares match "{recentQuery}".
-                    </p>
-                  )}
-                </div>
-              )}
-            </motion.section>
           </div>
         )}
 
         {page === "viewer" && viewer && (
           <WorkspaceViewer
-            key={viewer.share?.id || viewer.title}
+            key={viewer.share?.shareId || viewer.title}
             initialFiles={viewer.files}
             title={viewer.title}
             example={viewer.example}
-            protectedShare={!!viewer.share?.protection}
+            protectedShare={!!viewer.share?.isPasswordProtected}
             sharing={busy}
             onDirtyChange={setViewerDirty}
             onBack={goHome}
             onNotify={notify}
+            onQr={viewer.share ? () => openQr(viewer.share!) : undefined}
             onShare={async (files) => {
               if (operation.current) return;
               operation.current = true;
@@ -1480,29 +1286,15 @@ function AppContent() {
                   viewer.password || "",
                 );
               } catch (error) {
-                notify((error as Error).message, true);
+                notify(
+                  formatFriendlyError(error, "Could not create cloud share."),
+                  true,
+                );
               } finally {
                 operation.current = false;
                 setBusy(false);
               }
             }}
-            onPersist={
-              viewer.share
-                ? async (files) => {
-                    const record = await updateShare(
-                      viewer.share!,
-                      files,
-                      viewer.password,
-                    );
-                    setViewer((previous) =>
-                      previous
-                        ? { ...previous, files, share: record }
-                        : previous,
-                    );
-                    await refreshShares();
-                  }
-                : undefined
-            }
           />
         )}
 
@@ -1511,12 +1303,12 @@ function AppContent() {
             <div className="success-top">
               <div className="eyebrow">
                 <i />
-                READY FOR THE NEXT HANDOFF
+                READY FOR ANY DEVICE & NETWORK
               </div>
               <h1>
-                Good things. <span>Shared simply.</span>
+                Good things. <span>Shared online.</span>
               </h1>
-              <p>The files are ready. The next move is yours.</p>
+              <p>Your cloud link and QR code are live and ready to share.</p>
             </div>
             <div className="success-panel">
               <ShineBorder
@@ -1527,19 +1319,19 @@ function AppContent() {
               <span className="success-check">
                 <Check size={25} strokeWidth={2} />
               </span>
-              <h2>Your link is ready.</h2>
+              <h2>Your cloud link is ready.</h2>
               <p className="success-filename">
                 {success.name}
                 <span className="text-dot" />
                 {success.fileCount} file{success.fileCount === 1 ? "" : "s"}
                 <span className="text-dot" />
-                {formatBytes(success.size)}
+                {formatBytes(success.totalSizeBytes)}
               </p>
               <div className="success-link">
                 <Link2 size={18} />
                 <input
-                  aria-label="Your share link"
-                  value={shareUrl}
+                  aria-label="Your cloud share link"
+                  value={success.shareUrl}
                   readOnly
                   onClick={(event) => event.currentTarget.select()}
                 />
@@ -1547,10 +1339,10 @@ function AppContent() {
                   className="primary-button"
                   onClick={async () => {
                     try {
-                      await copyText(shareUrl);
+                      await copyText(success.shareUrl);
                       setCopied(true);
                       notify(
-                        "Link copied. Your next handoff is one paste away.",
+                        "Cloud link copied. Open it on any device or network.",
                       );
                     } catch (error) {
                       notify((error as Error).message, true);
@@ -1561,41 +1353,32 @@ function AppContent() {
                   {copied ? "Copied" : "Copy link"}
                 </button>
               </div>
-              <div
-                className={`share-link-explanation ${success.portable ? "" : "local-only"}`}
-              >
+              <div className="share-link-explanation">
                 <span>
-                  {success.portable ? (
-                    <Link2 size={16} />
-                  ) : (
-                    <HardDrive size={16} />
-                  )}
+                  <Cloud size={16} />
                 </span>
                 <div>
-                  <strong>
-                    {success.portable
-                      ? "A portable link. No hosting required."
-                      : "Saved on this device."}
-                  </strong>
+                  <strong>Hosted in the cloud. No local-only limits.</strong>
                   <p>
-                    {success.portable
-                      ? "Your files are included in this link. Anyone with the full link can open this snapshot in another browser."
-                      : "This share is too large for a portable link. Its local link opens only in this browser. Download the ZIP to send your files."}
+                    Anyone with this link or QR code can open and download these
+                    files from any browser, phone, or network until it expires.
                   </p>
                 </div>
               </div>
               <div className="success-details">
                 <span>
                   <Clock3 size={14} />
-                  {timeLeft(success.expiresAt)}
+                  {timeLeft(success.expiresAtMs)}
                 </span>
                 <span>
-                  {success.protection ? (
+                  {success.isPasswordProtected ? (
                     <LockKeyhole size={14} />
                   ) : (
                     <ShieldCheck size={14} />
                   )}
-                  {success.protection ? "Password protected" : "No password"}
+                  {success.isPasswordProtected
+                    ? "Password protected"
+                    : "No password"}
                 </span>
                 <button onClick={() => setDialog("privacy")}>
                   Privacy details
@@ -1605,16 +1388,10 @@ function AppContent() {
               <div className="mt-4 text-left">
                 <ExpiryTimer
                   variant="card"
-                  expiresAt={new Date(success.expiresAt).toISOString()}
-                  expiresAtMs={success.expiresAt}
-                  createdAt={new Date(success.createdAt).toISOString()}
-                  expiryOption={
-                    (Math.round((success.expiresAt - success.createdAt) / 86400000) <= 1
-                      ? "24h"
-                      : Math.round((success.expiresAt - success.createdAt) / 86400000) >= 30
-                        ? "30d"
-                        : "7d") as ExpiryOption
-                  }
+                  expiresAt={new Date(success.expiresAtMs).toISOString()}
+                  expiresAtMs={success.expiresAtMs}
+                  createdAt={new Date(success.createdAtMs).toISOString()}
+                  expiryOption={success.expiryOption}
                 />
               </div>
               <div className="success-actions">
@@ -1639,6 +1416,7 @@ function AppContent() {
               className="text-button another-upload"
               onClick={() => {
                 setSelected([]);
+                setRawZipBlob(undefined);
                 setPassword("");
                 setPasswordEnabled(false);
                 setFormError("");
@@ -1653,9 +1431,12 @@ function AppContent() {
 
         {page === "loading" && (
           <div className="page-message">
-            <LoadingState variant="Orbit" label="Opening your handoff." />
-            <h1>Opening your handoff.</h1>
-            <p>Getting every file in its right place.</p>
+            <LoadingState
+              variant="Orbit"
+              label={busyLabel || "Opening your cloud handoff."}
+            />
+            <h1>Opening your cloud handoff.</h1>
+            <p>Fetching your files from the cloud.</p>
           </div>
         )}
         {page === "error" && (
@@ -1679,10 +1460,10 @@ function AppContent() {
             <BrandMark small />
             <strong>ZipLink</strong>
             <span className="footer-brand-divider" />
-            <span>A lighter file handoff.</span>
+            <span>Cloud file handoffs.</span>
           </div>
           <div className="footer-links">
-            <span>Made for the way you share.</span>
+            <span>Accessible from any device and network.</span>
             <button onClick={() => setDialog("privacy")}>
               Privacy
               <ArrowUpRight size={11} />
@@ -1732,8 +1513,8 @@ function AppContent() {
 
       <Modal
         open={dialog === "how"}
-        title="A lighter way to hand things over."
-        subtitle="No accounts. No complicated setup. Just the good stuff."
+        title="Cloud sharing, without the friction."
+        subtitle="No accounts. No local-only browser locks. Just a link."
         onClose={() => setDialog(null)}
       >
         <div className="how-steps">
@@ -1742,19 +1523,19 @@ function AppContent() {
               number: "01",
               Icon: CloudUpload,
               title: "Drop something good.",
-              text: "Choose files, a folder, a ZIP, or a PDF. You can also import a public GitHub repository.",
+              text: "Choose files, a folder, a ZIP, a PDF, images, or import a public GitHub repository.",
             },
             {
               number: "02",
               Icon: Link2,
-              title: "Make it yours.",
-              text: "Set an expiration, add an optional password, and create your share. Small shares travel inside the link itself.",
+              title: "Hosted online automatically.",
+              text: "Set an expiration and optional password. Your archive is uploaded to Cloud Firestore.",
             },
             {
               number: "03",
-              Icon: FolderOpen,
-              title: "Pass it on.",
-              text: "Copy the full link. The next person can browse files, preview images and documents, or download everything.",
+              Icon: Globe,
+              title: "Open from any device.",
+              text: "Copy the link or scan the QR code from any phone, laptop, or network to browse and download.",
             },
           ].map((step) => (
             <div className="how-step" key={step.number}>
@@ -1772,9 +1553,8 @@ function AppContent() {
         <div className="info-note">
           <Info size={16} />
           <p>
-            This is a local-first workspace. Shares larger than 600 KB
-            compressed stay on this device. Portable links are snapshots, not
-            live hosted pages.
+            Every share gets a dedicated cloud URL and scannable QR code — even
+            large ZIP archives up to 50 MB.
           </p>
         </div>
         <button
@@ -1784,7 +1564,7 @@ function AppContent() {
             if (page !== "workspace") goHome();
           }}
         >
-          Make your first handoff
+          Make your first cloud handoff
           <ArrowRight size={16} />
         </button>
       </Modal>
@@ -1792,53 +1572,39 @@ function AppContent() {
       <Modal
         open={dialog === "privacy"}
         title="Your files. Your peace of mind."
-        subtitle="A little clarity about what happens to your files."
+        subtitle="How ZipLink handles your cloud handoffs."
         onClose={() => setDialog(null)}
       >
         <div className="privacy-details">
           <div>
-            <ShieldCheck size={20} />
+            <Cloud size={20} />
             <div>
-              <h3>Local first. Always transparent.</h3>
+              <h3>Unlisted cloud storage.</h3>
               <p>
-                Files are processed on your device and saved in this browser's
-                local storage. There is no connected upload server, account,
-                analytics, or public directory.
-              </p>
-            </div>
-          </div>
-          <div>
-            <Link2 size={20} />
-            <div>
-              <h3>Small files travel with the link.</h3>
-              <p>
-                For shares up to 600 KB compressed, the full portable link
-                contains a snapshot of your files. Anyone who has that link can
-                read it. Larger shares work only on the device that created
-                them.
+                Shares are uploaded to Cloud Firestore under a 24-character
+                random ID. Directory listing is blocked at the database rules
+                level — nobody can browse or discover your link.
               </p>
             </div>
           </div>
           <div>
             <LockKeyhole size={20} />
             <div>
-              <h3>A real lock, when you need it.</h3>
+              <h3>Client-side encryption when you want it.</h3>
               <p>
-                Password-protected shares use AES-256-GCM encryption with a
-                PBKDF2-derived key in your browser. Keep the password safe: it
-                cannot be recovered.
+                Password-protected shares are encrypted in your browser using
+                AES-256-GCM and a PBKDF2-derived key before upload. Your
+                password is never stored or transmitted.
               </p>
             </div>
           </div>
           <div>
             <Clock3 size={20} />
             <div>
-              <h3>Expiration, with honest limits.</h3>
+              <h3>Automatic link expiration.</h3>
               <p>
-                ZipLink stops opening an expired share. Because portable links
-                contain the data, expiration and removal cannot revoke copies
-                already sent or downloaded. Do not share sensitive files with
-                untrusted people.
+                Expired links are blocked from opening or downloading chunks.
+                Choose 24 hours, 7 days, or 30 days on every upload.
               </p>
             </div>
           </div>
@@ -1847,7 +1613,7 @@ function AppContent() {
           <Info size={16} />
           <p>
             Uploaded code is never executed. Filename warnings are not antivirus
-            or a complete secrets scan. GitHub imports contact GitHub directly.
+            or a complete secrets scan.
           </p>
         </div>
       </Modal>
@@ -1855,15 +1621,14 @@ function AppContent() {
       <Modal
         open={dialog === "limits"}
         title="Room for the good stuff."
-        subtitle="Generous enough for a handoff. Thoughtful enough to stay safe."
+        subtitle="Generous enough for a handoff. Thoughtful enough to stay fast."
         onClose={() => setDialog(null)}
       >
         <div className="limits-table">
           {[
             ["Files per share", "500 files"],
-            ["Total selected size", "50 MB"],
-            ["Extracted ZIP size", "150 MB"],
-            ["Portable link size", "600 KB compressed"],
+            ["Cloud upload limit", "50 MB compressed"],
+            ["Extracted ZIP limit", "150 MB"],
             ["Text preview & context budget", "512 KB"],
             ["Link expiration", "24 hours, 7 or 30 days"],
           ].map(([label, value]) => (
@@ -1877,20 +1642,15 @@ function AppContent() {
           <ShieldCheck size={17} />
           <p>
             All file types can be stored. Code, Markdown, images, and PDFs have
-            focused previews. ZIP archives are checked for unsafe paths; nested
-            archives are not automatically extracted.
+            focused previews. Every share includes a short cloud link and QR code.
           </p>
         </div>
-        <p className="modal-small-note">
-          QR codes support only very small portable shares. For larger files,
-          copy the full portable link or send a downloaded ZIP.
-        </p>
       </Modal>
 
       <Modal
         open={dialog === "images"}
         title="Every image deserves a good home."
-        subtitle="A clean, scrollable gallery. All in one share."
+        subtitle="A clean, scrollable gallery. Shared in the cloud."
         onClose={() => setDialog(null)}
       >
         <button
@@ -1901,7 +1661,7 @@ function AppContent() {
             <ImageIcon size={34} strokeWidth={1.3} />
           </span>
           <strong>A little collection. A lovely gallery.</strong>
-          <p>Choose your images to get started.</p>
+          <p>Choose your images to create a cloud gallery link.</p>
           <span className="secondary-button">
             <Plus size={14} />
             Choose images
@@ -1917,7 +1677,7 @@ function AppContent() {
       <Modal
         open={dialog === "pdf"}
         title="A little more room for your documents."
-        subtitle="A focused reader. The original file. One simple handoff."
+        subtitle="A focused reader. Hosted online. One simple handoff."
         onClose={() => setDialog(null)}
       >
         <button
@@ -1929,7 +1689,7 @@ function AppContent() {
           </span>
           <strong>Give your PDF a place to land.</strong>
           <p>
-            Read, zoom, search, and download with your browser's PDF reader.
+            Read, zoom, search, and download from any device or browser.
           </p>
           <span className="secondary-button">
             <Plus size={14} />
@@ -1948,44 +1708,64 @@ function AppContent() {
 
       <Modal
         open={dialog === "qr"}
-        title="A small code. An easy handoff."
-        subtitle={qrTarget?.name || "Your portable share, ready to scan."}
+        title="Scan from any device."
+        subtitle={qrTarget?.name || "Your cloud share, ready to scan."}
         onClose={() => setDialog(null)}
       >
         <div className="qr-content">
           {qrImage ? (
             <>
               <div className="qr-image">
-                <img src={qrImage} alt={`QR code to open ${qrTarget?.name}`} />
+                <img
+                  src={qrImage}
+                  alt={`QR code to open ${qrTarget?.name}`}
+                />
               </div>
-              <p>Scan with a camera to open this portable share.</p>
-              <button
-                className="primary-button"
-                onClick={() => {
-                  const a = document.createElement("a");
-                  a.href = qrImage;
-                  a.download = "ziplink-qr.png";
-                  a.click();
-                }}
-              >
-                <Download size={15} />
-                Download QR code
-              </button>
+              <p>
+                Scan with any phone camera to open this cloud share from any
+                network.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  className="primary-button"
+                  onClick={() => {
+                    const a = document.createElement("a");
+                    a.href = qrImage;
+                    a.download = "ziplink-qr.png";
+                    a.click();
+                  }}
+                >
+                  <Download size={15} />
+                  Download QR
+                </button>
+                {qrTarget && (
+                  <button
+                    className="secondary-button"
+                    onClick={() => {
+                      void saveShareCardPng({
+                        shareUrl: qrTarget.shareUrl,
+                        archiveName: qrTarget.name,
+                        totalFiles: qrTarget.fileCount,
+                        kind: qrTarget.kind === "images" ? "image" : qrTarget.kind,
+                        expiresAt: new Date(qrTarget.expiresAtMs).toISOString(),
+                      }).catch((err) =>
+                        notify((err as Error).message, true),
+                      );
+                    }}
+                  >
+                    <ImageIcon size={15} />
+                    Share card PNG
+                  </button>
+                )}
+              </div>
             </>
           ) : qrError ? (
             <>
               <span className="qr-unavailable">
                 <QrCode size={38} strokeWidth={1.2} />
               </span>
-              <h3>A little too much for a little code.</h3>
+              <h3>Could not generate QR code.</h3>
               <p>{qrError}</p>
-              <button
-                className="primary-button"
-                onClick={() => qrTarget && void copyRecord(qrTarget)}
-              >
-                <Copy size={15} />
-                Copy share link
-              </button>
             </>
           ) : (
             <LoadingState variant="Dots" label="Generating QR code" />
@@ -2004,8 +1784,8 @@ function AppContent() {
             ref={searchInput}
             value={searchTerm}
             onChange={(event) => setSearchTerm(event.target.value)}
-            placeholder="Find a tool, a file, a handoff..."
-            aria-label="Search tools and shares"
+            placeholder="Find a tool or action..."
+            aria-label="Search tools"
           />
           <kbd>ESC</kbd>
         </div>
@@ -2052,8 +1832,16 @@ function AppContent() {
             event.preventDefault();
             if (!lockedShare || busy) return;
             setBusy(true);
-            await showRecord(lockedShare, unlockPassword);
-            setBusy(false);
+            setUnlockError("");
+            try {
+              await openCloudRecord(lockedShare, unlockPassword, false);
+            } catch (error) {
+              setUnlockError(
+                formatFriendlyError(error, "Could not unlock this share."),
+              );
+            } finally {
+              setBusy(false);
+            }
           }}
         >
           <span className="unlock-icon">
@@ -2080,61 +1868,13 @@ function AppContent() {
             ) : (
               <LockKeyhole size={16} />
             )}
-            Open share
+            Open cloud share
             <ArrowRight size={16} />
           </button>
           <p className="modal-small-note">
-            Passwords are checked on your device and are never sent to a server.
+            Decrypted locally in your browser using the sender's password.
           </p>
         </form>
-      </Modal>
-
-      <Modal
-        open={!!deleteTarget}
-        title="Make a little room?"
-        subtitle="Remove this share from this browser's storage."
-        onClose={() => setDeleteTarget(null)}
-      >
-        <div className="delete-share-info">
-          <FileArchive size={24} />
-          <div>
-            <strong>{deleteTarget?.name}</strong>
-            <span>
-              {deleteTarget?.fileCount} file
-              {deleteTarget?.fileCount === 1 ? "" : "s"}.{" "}
-              {formatBytes(deleteTarget?.size || 0)}.
-            </span>
-          </div>
-        </div>
-        <p className="delete-explanation">
-          This removes the local copy and its history. Portable links already
-          sent to other people and downloaded files will still exist.
-        </p>
-        <div className="modal-actions">
-          <button
-            className="secondary-button"
-            onClick={() => setDeleteTarget(null)}
-          >
-            Keep it here
-          </button>
-          <button
-            className="danger-button"
-            onClick={async () => {
-              if (!deleteTarget) return;
-              try {
-                await deleteShare(deleteTarget.id);
-                setDeleteTarget(null);
-                await refreshShares();
-                notify("Share removed from this device.");
-              } catch (error) {
-                notify((error as Error).message, true);
-              }
-            }}
-          >
-            <Trash2 size={14} />
-            Remove share
-          </button>
-        </div>
       </Modal>
 
       <AnimatePresence>
@@ -2165,9 +1905,10 @@ function AppContent() {
 
 export default function App() {
   return (
-    <MotionConfig reducedMotion="user">
-      <AppContent />
-    </MotionConfig>
+    <ErrorBoundary>
+      <MotionConfig reducedMotion="user">
+        <AppContent />
+      </MotionConfig>
+    </ErrorBoundary>
   );
 }
-
