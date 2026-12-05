@@ -2239,11 +2239,12 @@ kbd {
 }
 .success-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 21px;
 }
 .success-actions > .primary-button {
-  flex: 1;
+  flex: 1 1 200px;
 }
 .success-actions > .primary-button > svg:last-child {
   margin-left: auto;
@@ -2370,6 +2371,7 @@ kbd {
 }
 .viewer-page-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -3213,8 +3215,7 @@ kbd {
   .topbar-actions {
     gap: 16px;
   }
-  .quick-search kbd,
-  .primary-nav > button:last-child {
+  .quick-search kbd {
     display: none;
   }
   .workspace-page {
@@ -3431,11 +3432,8 @@ kbd {
     height: 43px;
   }
   .viewer-page-actions > button {
-    padding: 8px;
-    font-size: 9px;
-  }
-  .viewer-page-actions > button:first-child > span {
-    display: none;
+    padding: 8px 10px;
+    font-size: 10px;
   }
   .markdown-preview {
     padding: 25px;
@@ -3468,11 +3466,15 @@ kbd {
     height: 21px;
     margin-left: 0;
   }
-  .primary-nav > button.nav-active {
+  .primary-nav {
+    gap: 4px;
+  }
+  .primary-nav > button {
     font-size: 10px;
     padding-inline: 10px;
     gap: 6px;
     height: 32px;
+    white-space: nowrap;
   }
   .topbar-actions {
     gap: 15px;
@@ -3999,12 +4001,12 @@ kbd {
   .theme-trigger > svg:last-child {
     display: none;
   }
-  .primary-nav > button.nav-active {
-    padding-inline: 9px;
-    font-size: 9px;
-    gap: 5px;
+  .primary-nav > button {
+    padding-inline: 8px;
+    font-size: 10px;
+    gap: 4px;
   }
-  .primary-nav > button.nav-active > svg {
+  .primary-nav > button > svg {
     width: 13px;
   }
   .hero-text h1 {

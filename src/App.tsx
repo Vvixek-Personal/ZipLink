@@ -3,6 +3,7 @@ import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import {
   ArrowRight,
   ArrowUpRight,
+  CalendarPlus,
   Check,
   ChevronDown,
   ChevronRight,
@@ -24,6 +25,7 @@ import {
   Grid2X2,
   Image as ImageIcon,
   Info,
+  KeyRound,
   Link2,
   Loader2,
   LockKeyhole,
@@ -31,8 +33,10 @@ import {
   Moon,
   Plus,
   QrCode,
+  Radio,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
   Upload,
   X,
@@ -50,21 +54,40 @@ import LoadingState from "./components/LoadingState";
 import { ShineBorder } from "./components/ShineBorder";
 import { ExpiryTimer } from "./components/ExpiryTimer";
 import { WorkspaceViewer } from "./components/WorkspaceViewer";
+import { LiveSharesView } from "./components/LiveSharesView";
+import { ShareDetailsModal } from "./components/ShareDetailsModal";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import {
+  getLiveShareState,
+  loadLiveShares,
+  mergeRemoteShareMeta,
+  removeLiveShareEntry,
+  saveLiveShares,
+  updateLiveShareOwnerToken,
+  upsertLiveShare,
+} from "./lib/liveShares";
+import {
   collectDroppedFiles,
+  computeTokenFingerprint,
   copyText,
   createCloudShare,
   exampleFiles,
+  extendCloudShareExpiry,
   fetchCloudShareMeta,
   formatBytes,
   importGitHub,
   openCloudShare,
   prepareFiles,
+  revokeCloudShare,
   timeLeft,
 } from "./lib/shares";
 import { saveShareCardPng } from "./utils/qrShare";
-import type { CloudShareRecord, DialogKind, WorkspaceFile } from "./types";
+import type {
+  CloudShareRecord,
+  DialogKind,
+  LiveShareEntry,
+  WorkspaceFile,
+} from "./types";
 
 type Theme = "light" | "dark" | "system";
 type ViewerState = {
@@ -93,6 +116,10 @@ function extractRouteShareId(): string | null {
   return queryId ? queryId.trim() : null;
 }
 
+function isLiveRoute(): boolean {
+  return window.location.pathname === "/live";
+}
+
 function formatFriendlyError(error: unknown, fallback: string): string {
   const raw = error instanceof Error ? error.message : String(error || "");
   if (!raw) return fallback;
@@ -112,8 +139,12 @@ function formatFriendlyError(error: unknown, fallback: string): string {
 
 function AppContent() {
   const [page, setPage] = useState<
-    "workspace" | "viewer" | "success" | "loading" | "error"
-  >(() => (extractRouteShareId() ? "loading" : "workspace"));
+    "workspace" | "live" | "viewer" | "success" | "loading" | "error"
+  >(() => {
+    if (extractRouteShareId()) return "loading";
+    if (isLiveRoute()) return "live";
+    return "workspace";
+  });
   const [theme, setTheme] = useState<Theme>(() => {
     try {
       const saved = localStorage.getItem("ziplink-theme");
@@ -155,6 +186,19 @@ function AppContent() {
   const [qrImage, setQrImage] = useState("");
   const [qrError, setQrError] = useState("");
   const [routeError, setRouteError] = useState("");
+  const [liveShares, setLiveShares] = useState<LiveShareEntry[]>(() =>
+    loadLiveShares(),
+  );
+  const [liveSyncing, setLiveSyncing] = useState(false);
+  const [liveBusyId, setLiveBusyId] = useState<string | null>(null);
+  const [detailsTarget, setDetailsTarget] = useState<
+    LiveShareEntry | CloudShareRecord | null
+  >(null);
+  const [detailsBusy, setDetailsBusy] = useState(false);
+  const [successTokenVisible, setSuccessTokenVisible] = useState(false);
+  const [successExtending, setSuccessExtending] = useState(false);
+  const liveSharesRef = useRef(liveShares);
+  liveSharesRef.current = liveShares;
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
@@ -169,6 +213,44 @@ function AppContent() {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setToast({ message, error });
     toastTimer.current = setTimeout(() => setToast(null), 4500);
+  };
+
+  useEffect(() => {
+    saveLiveShares(liveShares);
+  }, [liveShares]);
+
+  const refreshLiveShares = async () => {
+    const current = liveSharesRef.current;
+    if (!current.length || liveSyncing) return;
+    setLiveSyncing(true);
+    try {
+      const updated = await Promise.all(
+        current.map(async (entry) => {
+          try {
+            const remote = await fetchCloudShareMeta(entry.shareId, {
+              allowExpired: true,
+            });
+            return mergeRemoteShareMeta(entry, remote);
+          } catch (error) {
+            const msg = error instanceof Error ? error.message : "";
+            const isMissing = /does not exist|not valid/i.test(msg);
+            return mergeRemoteShareMeta(
+              entry,
+              null,
+              isMissing ? "missing" : "stale",
+            );
+          }
+        }),
+      );
+      setLiveShares(updated);
+      setDetailsTarget((prev) =>
+        prev
+          ? updated.find((item) => item.shareId === prev.shareId) || prev
+          : null,
+      );
+    } finally {
+      setLiveSyncing(false);
+    }
   };
 
   const goHome = () => {
@@ -188,6 +270,26 @@ function AppContent() {
     return true;
   };
 
+  const goLive = () => {
+    if (
+      viewerDirty &&
+      !window.confirm("Discard your unsaved changes and view Live Shares?")
+    ) {
+      return false;
+    }
+    setViewerDirty(false);
+    setPage("live");
+    setDialog(null);
+    setSuccess(null);
+    setLockedShare(null);
+    if (window.location.pathname !== "/live") {
+      window.history.pushState({}, "", "/live");
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    void refreshLiveShares();
+    return true;
+  };
+
   const openCloudRecord = async (
     record: CloudShareRecord,
     secret = "",
@@ -204,8 +306,17 @@ function AppContent() {
         "This share link has expired. Ask the sender for a fresh link.",
       );
     }
-    if (record.isPasswordProtected && !secret) {
-      setLockedShare(record);
+    const stored = liveSharesRef.current.find(
+      (item) => item.shareId === record.shareId,
+    );
+    const enrichedRecord: CloudShareRecord = {
+      ...record,
+      ownerToken: record.ownerToken || stored?.ownerToken,
+      ownerTokenFingerprint:
+        record.ownerTokenFingerprint || stored?.ownerTokenFingerprint,
+    };
+    if (enrichedRecord.isPasswordProtected && !secret) {
+      setLockedShare(enrichedRecord);
       setUnlockPassword("");
       setUnlockError("");
       setPage("workspace");
@@ -214,32 +325,37 @@ function AppContent() {
     try {
       setBusyLabel("Loading share...");
       const files = await openCloudShare({
-        record,
+        record: enrichedRecord,
         password: secret,
         onProgress: setBusyLabel,
       });
+      setLiveShares((prev) =>
+        prev.some((item) => item.shareId === enrichedRecord.shareId)
+          ? upsertLiveShare(prev, enrichedRecord)
+          : prev,
+      );
       setViewer({
         files,
-        title: record.name,
-        share: record,
+        title: enrichedRecord.name,
+        share: enrichedRecord,
         password: secret,
       });
       setPage("viewer");
       setLockedShare(null);
       if (
         updateLocation &&
-        window.location.pathname !== `/s/${record.shareId}`
+        window.location.pathname !== `/s/${enrichedRecord.shareId}`
       ) {
         window.history.pushState(
           {},
           "",
-          `/s/${encodeURIComponent(record.shareId)}`,
+          `/s/${encodeURIComponent(enrichedRecord.shareId)}`,
         );
       }
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (error) {
       const msg = formatFriendlyError(error, "Could not open this share.");
-      if (record.isPasswordProtected) {
+      if (enrichedRecord.isPasswordProtected) {
         setUnlockError(msg);
       } else {
         throw new Error(msg);
@@ -251,7 +367,7 @@ function AppContent() {
     const loadRoute = async () => {
       const shareId = extractRouteShareId();
       if (!shareId) {
-        setPage("workspace");
+        setPage(isLiveRoute() ? "live" : "workspace");
         return;
       }
       setPage("loading");
@@ -270,6 +386,9 @@ function AppContent() {
       }
     };
     void loadRoute();
+    if (liveSharesRef.current.length) {
+      void refreshLiveShares();
+    }
     window.addEventListener("popstate", loadRoute);
     return () => {
       window.removeEventListener("popstate", loadRoute);
@@ -467,6 +586,10 @@ function AppContent() {
       rawZipBlob: existingZipBlob,
       onProgress: setBusyLabel,
     });
+    setLiveShares((prev) =>
+      upsertLiveShare(prev, record, { ownerToken: record.ownerToken }),
+    );
+    setSuccessTokenVisible(false);
     setSuccess(record);
     setCopied(false);
     setViewerDirty(false);
@@ -559,8 +682,266 @@ function AppContent() {
     setDialog("qr");
   };
 
+  const openDetailsModal = (share: CloudShareRecord | LiveShareEntry) => {
+    const stored = liveSharesRef.current.find(
+      (item) => item.shareId === share.shareId,
+    );
+    setDetailsTarget(stored || share);
+    setDialog("details");
+  };
+
+  const handleCopyMessage = async (text: string, label: string) => {
+    try {
+      await copyText(text);
+      notify(`${label} copied to clipboard.`);
+    } catch (error) {
+      notify(formatFriendlyError(error, "Could not copy to clipboard."), true);
+    }
+  };
+
+  const handleExtendShare = async (
+    targetShare: CloudShareRecord,
+    opts: { addDays?: number; setDays?: number },
+  ) => {
+    const stored = liveSharesRef.current.find(
+      (item) => item.shareId === targetShare.shareId,
+    );
+    const ownerToken = targetShare.ownerToken || stored?.ownerToken;
+    if (!ownerToken || ownerToken.trim().length < 16) {
+      notify(
+        "Add the editing token in Details to extend this share.",
+        true,
+      );
+      openDetailsModal(targetShare);
+      return;
+    }
+    setLiveBusyId(targetShare.shareId);
+    setDetailsBusy(true);
+    setSuccessExtending(true);
+    try {
+      const result = await extendCloudShareExpiry({
+        shareId: targetShare.shareId,
+        ownerToken,
+        currentExpiresAtMs: targetShare.expiresAtMs,
+        addDays: opts.addDays,
+        setDays: opts.setDays,
+      });
+      setLiveShares((prev) =>
+        upsertLiveShare(prev, result.record, {
+          ownerToken: result.record.ownerToken,
+          replacedShareId:
+            result.mode === "republished" ? result.previousShareId : undefined,
+        }),
+      );
+      setSuccess((prev) =>
+        prev &&
+        (prev.shareId === targetShare.shareId ||
+          (result.mode === "republished" &&
+            prev.shareId === result.previousShareId))
+          ? result.record
+          : prev,
+      );
+      setViewer((prev) =>
+        prev?.share &&
+        (prev.share.shareId === targetShare.shareId ||
+          (result.mode === "republished" &&
+            prev.share.shareId === result.previousShareId))
+          ? { ...prev, share: result.record }
+          : prev,
+      );
+      setDetailsTarget((prev) =>
+        prev &&
+        (prev.shareId === targetShare.shareId ||
+          (result.mode === "republished" &&
+            prev.shareId === result.previousShareId))
+          ? {
+              ...result.record,
+              savedAtMs: Date.now(),
+              lastSyncedAtMs: Date.now(),
+              syncStatus: "synced",
+            }
+          : prev,
+      );
+      if (result.mode === "republished" && page === "success") {
+        window.history.replaceState(
+          {},
+          "",
+          `/s/${encodeURIComponent(result.record.shareId)}`,
+        );
+      }
+      notify(
+        result.mode === "republished"
+          ? "Extended with a refreshed link and editing token."
+          : "Share expiration extended.",
+      );
+    } catch (error) {
+      notify(
+        formatFriendlyError(error, "Could not extend this share."),
+        true,
+      );
+    } finally {
+      setLiveBusyId(null);
+      setDetailsBusy(false);
+      setSuccessExtending(false);
+    }
+  };
+
+  const handleRevokeShare = async (targetShare: CloudShareRecord) => {
+    const stored = liveSharesRef.current.find(
+      (item) => item.shareId === targetShare.shareId,
+    );
+    const ownerToken = targetShare.ownerToken || stored?.ownerToken;
+    if (!ownerToken || ownerToken.trim().length < 16) {
+      notify("An editing token is required to revoke this share.", true);
+      return;
+    }
+    setLiveBusyId(targetShare.shareId);
+    setDetailsBusy(true);
+    try {
+      const revokedRecord = await revokeCloudShare({
+        shareId: targetShare.shareId,
+        ownerToken,
+      });
+      setLiveShares((prev) =>
+        prev.map((item) =>
+          item.shareId === revokedRecord.shareId
+            ? {
+                ...item,
+                ...revokedRecord,
+                syncStatus: "revoked",
+                lastSyncedAtMs: Date.now(),
+              }
+            : item,
+        ),
+      );
+      setDetailsTarget((prev) =>
+        prev && prev.shareId === revokedRecord.shareId
+          ? {
+              ...prev,
+              ...revokedRecord,
+              syncStatus: "revoked",
+              lastSyncedAtMs: Date.now(),
+            }
+          : prev,
+      );
+      setSuccess((prev) =>
+        prev && prev.shareId === revokedRecord.shareId ? revokedRecord : prev,
+      );
+      setViewer((prev) =>
+        prev?.share && prev.share.shareId === revokedRecord.shareId
+          ? { ...prev, share: revokedRecord }
+          : prev,
+      );
+      notify("Share revoked immediately.");
+    } catch (error) {
+      notify(
+        formatFriendlyError(error, "Could not revoke this share."),
+        true,
+      );
+    } finally {
+      setLiveBusyId(null);
+      setDetailsBusy(false);
+    }
+  };
+
+  const handleSaveToken = async (shareId: string, token: string) => {
+    const clean = token.trim();
+    if (clean.length < 16) {
+      notify("Editing tokens are at least 16 characters.", true);
+      return;
+    }
+    const fingerprint = await computeTokenFingerprint(clean);
+    setLiveShares((prev) => {
+      if (prev.some((item) => item.shareId === shareId)) {
+        return updateLiveShareOwnerToken(prev, shareId, clean, fingerprint);
+      }
+      if (detailsTarget && detailsTarget.shareId === shareId) {
+        return upsertLiveShare(
+          prev,
+          { ...detailsTarget, ownerToken: clean, ownerTokenFingerprint: fingerprint },
+          { ownerToken: clean },
+        );
+      }
+      return prev;
+    });
+    setDetailsTarget((prev) =>
+      prev && prev.shareId === shareId
+        ? { ...prev, ownerToken: clean, ownerTokenFingerprint: fingerprint }
+        : prev,
+    );
+    setSuccess((prev) =>
+      prev && prev.shareId === shareId
+        ? { ...prev, ownerToken: clean, ownerTokenFingerprint: fingerprint }
+        : prev,
+    );
+    setViewer((prev) =>
+      prev?.share && prev.share.shareId === shareId
+        ? {
+            ...prev,
+            share: {
+              ...prev.share,
+              ownerToken: clean,
+              ownerTokenFingerprint: fingerprint,
+            },
+          }
+        : prev,
+    );
+    notify("Editing token saved to this browser.");
+  };
+
+  const handleTrackExisting = async (shareId: string, ownerToken?: string) => {
+    const remote = await fetchCloudShareMeta(shareId, { allowExpired: true });
+    const cleanToken = ownerToken?.trim() || "";
+    const fingerprint =
+      cleanToken.length >= 16
+        ? await computeTokenFingerprint(cleanToken)
+        : undefined;
+    const enriched: CloudShareRecord = {
+      ...remote,
+      ownerToken: cleanToken || undefined,
+      ownerTokenFingerprint: fingerprint,
+    };
+    setLiveShares((prev) =>
+      upsertLiveShare(prev, enriched, { ownerToken: cleanToken || undefined }),
+    );
+    notify(`Added "${remote.name}" to Live Shares.`);
+  };
+
+  const handleRemoveLiveShare = (shareId: string) => {
+    setLiveShares((prev) => removeLiveShareEntry(prev, shareId));
+    if (detailsTarget?.shareId === shareId) {
+      setDetailsTarget(null);
+      setDialog(null);
+    }
+    notify("Removed from Live Shares list.");
+  };
+
+  const handleOpenLiveShare = async (entry: LiveShareEntry) => {
+    try {
+      await openCloudRecord(entry);
+    } catch (error) {
+      notify(
+        formatFriendlyError(error, "Could not open this share."),
+        true,
+      );
+    }
+  };
+
+  const activeLiveCount = liveShares.filter((entry) => {
+    const state = getLiveShareState(entry);
+    return state === "active" || state === "expiring-soon";
+  }).length;
+
   const ThemeIcon = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
   const searchActions = [
+    {
+      name: "Live shares",
+      detail: "View active shares, copy editing tokens, and extend expiry",
+      icon: Radio,
+      action: () => {
+        goLive();
+      },
+    },
     {
       name: "New share",
       detail: "Upload files or import a GitHub repository",
@@ -613,9 +994,24 @@ function AppContent() {
           </a>
           <span className="brand-divider" />
           <nav className="primary-nav" aria-label="Primary navigation">
-            <button className="nav-active" onClick={goHome}>
+            <button
+              className={page !== "live" ? "nav-active" : ""}
+              onClick={goHome}
+            >
               <FolderClosed size={15} />
               Workspace
+            </button>
+            <button
+              className={page === "live" ? "nav-active" : ""}
+              onClick={goLive}
+            >
+              <Radio size={15} />
+              Live shares
+              {activeLiveCount > 0 && (
+                <span className="ml-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--blue)] px-1.5 text-[10.5px] font-bold leading-none text-white">
+                  {activeLiveCount}
+                </span>
+              )}
             </button>
           </nav>
           <div className="topbar-actions">
@@ -1261,6 +1657,23 @@ function AppContent() {
           </div>
         )}
 
+        {page === "live" && (
+          <LiveSharesView
+            shares={liveShares}
+            syncing={liveSyncing}
+            busyShareId={liveBusyId}
+            onRefresh={refreshLiveShares}
+            onNewShare={goHome}
+            onOpenShare={(entry) => void handleOpenLiveShare(entry)}
+            onOpenQr={openQr}
+            onOpenDetails={openDetailsModal}
+            onExtend={handleExtendShare}
+            onCopy={(text, label) => void handleCopyMessage(text, label)}
+            onRemove={handleRemoveLiveShare}
+            onTrackExisting={handleTrackExisting}
+          />
+        )}
+
         {page === "viewer" && viewer && (
           <WorkspaceViewer
             key={viewer.share?.shareId || viewer.title}
@@ -1269,10 +1682,14 @@ function AppContent() {
             example={viewer.example}
             protectedShare={!!viewer.share?.isPasswordProtected}
             sharing={busy}
+            share={viewer.share || null}
             onDirtyChange={setViewerDirty}
             onBack={goHome}
             onNotify={notify}
             onQr={viewer.share ? () => openQr(viewer.share!) : undefined}
+            onOpenDetails={
+              viewer.share ? () => openDetailsModal(viewer.share!) : undefined
+            }
             onShare={async (files) => {
               if (operation.current) return;
               operation.current = true;
@@ -1365,8 +1782,8 @@ function AppContent() {
                     ? "Password protected"
                     : "No password"}
                 </span>
-                <button onClick={() => setDialog("privacy")}>
-                  Privacy details
+                <button onClick={() => openDetailsModal(success)}>
+                  Advanced details
                   <ArrowUpRight size={11} />
                 </button>
               </div>
@@ -1377,8 +1794,73 @@ function AppContent() {
                   expiresAtMs={success.expiresAtMs}
                   createdAt={new Date(success.createdAtMs).toISOString()}
                   expiryOption={success.expiryOption}
+                  actionSlot={
+                    success.ownerToken && (
+                      <button
+                        type="button"
+                        disabled={successExtending}
+                        onClick={() =>
+                          void handleExtendShare(success, { addDays: 7 })
+                        }
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--soft)] px-2.5 text-xs font-semibold text-[var(--ink)] transition hover:border-[var(--blue)] hover:text-[var(--blue-text)] disabled:opacity-50"
+                      >
+                        {successExtending ? (
+                          <Loader2 size={13} className="spin" />
+                        ) : (
+                          <CalendarPlus size={13} />
+                        )}
+                        Extend +7d
+                      </button>
+                    )
+                  }
                 />
               </div>
+              {success.ownerToken && (
+                <div className="mt-3 rounded-[11px] border border-[var(--line)] bg-[var(--soft)] p-3 text-left">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink)]">
+                      <KeyRound size={13} className="text-[var(--blue)]" />
+                      Editing token
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSuccessTokenVisible((v) => !v)}
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 text-[11px] font-medium text-[var(--secondary)] hover:text-[var(--ink)]"
+                      >
+                        {successTokenVisible ? (
+                          <EyeOff size={12} />
+                        ) : (
+                          <Eye size={12} />
+                        )}
+                        {successTokenVisible ? "Hide" : "Reveal"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleCopyMessage(
+                            success.ownerToken!,
+                            "Editing token",
+                          )
+                        }
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 text-[11px] font-medium text-[var(--ink)] hover:border-[var(--blue)] hover:text-[var(--blue-text)]"
+                      >
+                        <Copy size={12} />
+                        Copy token
+                      </button>
+                    </div>
+                  </div>
+                  <code className="mt-2 block break-all rounded-md border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 font-mono text-[11.5px] text-[var(--ink)]">
+                    {successTokenVisible
+                      ? success.ownerToken
+                      : `${success.ownerToken.slice(0, 12)}••••••••••••••••${success.ownerToken.slice(-4)}`}
+                  </code>
+                  <p className="mt-1.5 text-[11px] text-[var(--muted)]">
+                    Saved automatically in Live Shares so you can manage, copy,
+                    or extend this share after closing this page.
+                  </p>
+                </div>
+              )}
               <div className="success-actions">
                 <button
                   className="primary-button"
@@ -1394,6 +1876,17 @@ function AppContent() {
                 >
                   <QrCode size={16} />
                   QR code
+                </button>
+                <button
+                  className="secondary-button"
+                  onClick={() => openDetailsModal(success)}
+                >
+                  <SlidersHorizontal size={15} />
+                  Details & token
+                </button>
+                <button className="secondary-button" onClick={goLive}>
+                  <Radio size={15} />
+                  Live shares
                 </button>
               </div>
             </div>
@@ -1859,6 +2352,29 @@ function AppContent() {
           </p>
         </form>
       </Modal>
+
+      <ShareDetailsModal
+        open={dialog === "details"}
+        share={detailsTarget}
+        busy={detailsBusy}
+        onClose={() => setDialog(null)}
+        onCopy={(text, label) => void handleCopyMessage(text, label)}
+        onOpenWorkspace={(target) => {
+          setDialog(null);
+          void handleOpenLiveShare({
+            ...target,
+            savedAtMs: Date.now(),
+            lastSyncedAtMs: Date.now(),
+            syncStatus: "synced",
+          });
+        }}
+        onOpenQr={(target) => {
+          openQr(target);
+        }}
+        onExtend={handleExtendShare}
+        onRevoke={handleRevokeShare}
+        onSaveToken={handleSaveToken}
+      />
 
       <AnimatePresence>
         {toast && (

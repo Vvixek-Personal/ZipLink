@@ -122,6 +122,12 @@
           "description": "Base64 AES-GCM IV when password-protected, or empty string.",
           "minLength": 0,
           "maxLength": 64
+        },
+        "lastActionId": {
+          "type": "string",
+          "description": "Identifier of the most recent owner-authorized action document, or empty string on creation.",
+          "minLength": 0,
+          "maxLength": 64
         }
       },
       "required": [
@@ -139,7 +145,89 @@
         "chunkCount",
         "isPasswordProtected",
         "salt",
-        "iv"
+        "iv",
+        "lastActionId"
+      ]
+    },
+    "CloudShareOwnerMeta": {
+      "title": "CloudShareOwnerMeta",
+      "description": "Private non-readable owner token SHA-256 base64 digest used by Firestore security rules to authorize expiry extensions and revocations.",
+      "type": "object",
+      "properties": {
+        "shareId": {
+          "type": "string",
+          "description": "Parent CloudShare document ID.",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "ownerTokenHash": {
+          "type": "string",
+          "description": "Standard Base64 SHA-256 digest of the share editing/management token.",
+          "minLength": 44,
+          "maxLength": 44
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when owner metadata was written."
+        }
+      },
+      "required": ["shareId", "ownerTokenHash", "createdAt"]
+    },
+    "CloudShareAction": {
+      "title": "CloudShareAction",
+      "description": "Write-only owner action proof written atomically alongside share expiry extension or revocation.",
+      "type": "object",
+      "properties": {
+        "shareId": {
+          "type": "string",
+          "description": "Parent CloudShare document ID.",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "actionId": {
+          "type": "string",
+          "description": "Unique action ID matching the document ID.",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "actionType": {
+          "type": "string",
+          "description": "Owner action type.",
+          "enum": ["extend", "revoke"]
+        },
+        "ownerToken": {
+          "type": "string",
+          "description": "Secret editing/management token verified against ownerTokenHash in rules.",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "requestedExpiresAtMs": {
+          "type": "integer",
+          "description": "Target expiration epoch milliseconds matching the batched share update."
+        },
+        "requestedExpiryOption": {
+          "type": "string",
+          "description": "Target expiry window label.",
+          "enum": ["24h", "7d", "30d"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the action was recorded."
+        }
+      },
+      "required": [
+        "shareId",
+        "actionId",
+        "actionType",
+        "ownerToken",
+        "requestedExpiresAtMs",
+        "requestedExpiryOption",
+        "createdAt"
       ]
     },
     "CloudShareChunk": {
@@ -191,6 +279,18 @@
         "$ref": "#/entities/CloudShareChunk"
       },
       "description": "Ordered archive payload chunks belonging to a CloudShare document."
+    },
+    "/shares/{shareId}/meta/{metaId}": {
+      "schema": {
+        "$ref": "#/entities/CloudShareOwnerMeta"
+      },
+      "description": "Non-readable owner token digest (metaId == 'owner') for authorizing expiry updates."
+    },
+    "/shares/{shareId}/actions/{actionId}": {
+      "schema": {
+        "$ref": "#/entities/CloudShareAction"
+      },
+      "description": "Write-only owner action proofs bound atomically to share expiry extension and revocation."
     }
   }
 }

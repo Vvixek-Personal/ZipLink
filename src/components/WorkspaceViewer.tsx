@@ -26,8 +26,10 @@ import {
   RotateCcw,
   Save,
   Search,
+  SlidersHorizontal,
   WrapText,
 } from "./Icons";
+import { ExpiryTimer } from "./ExpiryTimer";
 import Markdown from "react-markdown";
 import hljs from "highlight.js/lib/core";
 import javascript from "highlight.js/lib/languages/javascript";
@@ -46,7 +48,7 @@ import {
   isTextFile,
   zipFiles,
 } from "../lib/shares";
-import type { WorkspaceFile } from "../types";
+import type { CloudShareRecord, WorkspaceFile } from "../types";
 
 for (const [name, definition] of Object.entries({
   javascript,
@@ -194,10 +196,12 @@ export function WorkspaceViewer({
   example = false,
   protectedShare = false,
   sharing = false,
+  share = null,
   onBack,
   onNotify,
   onShare,
   onQr,
+  onOpenDetails,
   onDirtyChange,
 }: {
   initialFiles: WorkspaceFile[];
@@ -205,11 +209,13 @@ export function WorkspaceViewer({
   example?: boolean;
   protectedShare?: boolean;
   sharing?: boolean;
+  share?: CloudShareRecord | null;
   onDirtyChange: (dirty: boolean) => void;
   onBack: () => void;
   onNotify: (message: string, error?: boolean) => void;
   onShare: (files: WorkspaceFile[]) => void;
   onQr?: () => void;
+  onOpenDetails?: () => void;
 }) {
   const [files, setFiles] = useState(initialFiles);
   const [selected, setSelected] = useState(
@@ -462,6 +468,16 @@ export function WorkspaceViewer({
           </div>
         </div>
         <div className="viewer-page-actions">
+          {onOpenDetails && (
+            <button
+              className="secondary-button"
+              onClick={onOpenDetails}
+              type="button"
+            >
+              <SlidersHorizontal size={15} />
+              <span>Details & token</span>
+            </button>
+          )}
           {onQr && (
             <button
               className="secondary-button"
@@ -510,6 +526,29 @@ export function WorkspaceViewer({
           </button>
         </div>
       </div>
+
+      {share && !example && (
+        <div className="mb-5">
+          <ExpiryTimer
+            variant="compact"
+            expiresAt={new Date(share.expiresAtMs).toISOString()}
+            expiresAtMs={share.expiresAtMs}
+            createdAt={new Date(share.createdAtMs).toISOString()}
+            expiryOption={share.expiryOption}
+            actionSlot={
+              onOpenDetails ? (
+                <button
+                  type="button"
+                  onClick={onOpenDetails}
+                  className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--line-strong)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--blue-text)] hover:border-[var(--blue)]"
+                >
+                  <span>Extend / Token</span>
+                </button>
+              ) : undefined
+            }
+          />
+        </div>
+      )}
 
       <div className={`file-workspace ${sidebar ? "" : "sidebar-hidden"}`}>
         {sidebar && (

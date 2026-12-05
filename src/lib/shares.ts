@@ -6,8 +6,10 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  writeBatch,
 } from '@firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import { computeExtendedExpiry } from './liveShares';
 import type { ExpiryOption } from '../shared/types';
 import type { CloudShareRecord, ShareKind, WorkspaceFile } from '../types';
 
@@ -62,6 +64,33 @@ function buffer(bytes: Uint8Array): ArrayBuffer {
 function generateShareId(): string {
   const random = crypto.getRandomValues(new Uint8Array(18));
   return toBase64(random).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function generateOwnerToken(): string {
+  const random = crypto.getRandomValues(new Uint8Array(24));
+  const encoded = toBase64(random).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `zl_edit_${encoded}`;
+}
+
+export async function sha256Base64(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return toBase64(new Uint8Array(digest));
+}
+
+export async function computeTokenFingerprint(token: string): Promise<string> {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)),
+  );
+  return Array.from(digest.slice(0, 6))
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function isFirestorePermissionDenied(error: unknown): boolean {
+  const code = (error as { code?: string } | null)?.code;
+  if (code === 'permission-denied') return true;
+  const msg = error instanceof Error ? error.message : String(error || '');
+  return /permission[_-]denied|missing or insufficient permissions/i.test(msg);
 }
 
 export function resolvePublicShareOrigin(): string {
@@ -335,29 +364,56 @@ export async function createCloudShare(params: {
   const createdAtMs = Date.now();
   const expiresAtMs = createdAtMs + safeDays * 86400000;
   const kind = detectKind(files);
+  const ownerToken = generateOwnerToken();
+  const [ownerTokenHash, ownerTokenFingerprint] = await Promise.all([
+    sha256Base64(ownerToken),
+    computeTokenFingerprint(ownerToken),
+  ]);
 
   onProgress?.('Creating share...');
   const sharePath = `shares/${shareId}`;
+  const baseShareDoc = {
+    shareId,
+    name: cleanName,
+    kind,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    expiresAt: Timestamp.fromMillis(expiresAtMs),
+    expiresAtMs,
+    expiryOption,
+    fileCount: files.length,
+    totalSizeBytes,
+    compressedSizeBytes: payloadBytes.byteLength,
+    chunkCount,
+    isPasswordProtected,
+    salt: saltStr,
+    iv: ivStr,
+  };
+
+  let createdWithOwnerMeta = false;
   try {
-    await setDoc(doc(db, 'shares', shareId), {
-      shareId,
-      name: cleanName,
-      kind,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-      expiresAt: Timestamp.fromMillis(expiresAtMs),
-      expiresAtMs,
-      expiryOption,
-      fileCount: files.length,
-      totalSizeBytes,
-      compressedSizeBytes: payloadBytes.byteLength,
-      chunkCount,
-      isPasswordProtected,
-      salt: saltStr,
-      iv: ivStr,
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'shares', shareId), {
+      ...baseShareDoc,
+      lastActionId: '',
     });
+    batch.set(doc(db, 'shares', shareId, 'meta', 'owner'), {
+      shareId,
+      ownerTokenHash,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+    createdWithOwnerMeta = true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, sharePath);
+    if (isFirestorePermissionDenied(error)) {
+      try {
+        await setDoc(doc(db, 'shares', shareId), baseShareDoc);
+      } catch (fallbackError) {
+        handleFirestoreError(fallbackError, OperationType.CREATE, sharePath);
+      }
+    } else {
+      handleFirestoreError(error, OperationType.CREATE, sharePath);
+    }
   }
 
   // Upload chunks in parallel batches of 5 to keep Firestore writes fast and smooth
@@ -398,6 +454,7 @@ export async function createCloudShare(params: {
     name: cleanName,
     kind,
     createdAtMs,
+    updatedAtMs: createdAtMs,
     expiresAtMs,
     expiryOption,
     fileCount: files.length,
@@ -407,11 +464,17 @@ export async function createCloudShare(params: {
     isPasswordProtected,
     salt: saltStr,
     iv: ivStr,
+    lastActionId: createdWithOwnerMeta ? '' : undefined,
+    ownerToken,
+    ownerTokenFingerprint,
     shareUrl: getShareUrl(shareId),
   };
 }
 
-export async function fetchCloudShareMeta(shareId: string): Promise<CloudShareRecord> {
+export async function fetchCloudShareMeta(
+  shareId: string,
+  options?: { allowExpired?: boolean },
+): Promise<CloudShareRecord> {
   if (!SHARE_ID_RE.test(shareId)) {
     throw new Error('This share link is not valid.');
   }
@@ -426,13 +489,20 @@ export async function fetchCloudShareMeta(shareId: string): Promise<CloudShareRe
     throw new Error('This share link does not exist or is no longer available.');
   }
   const data = snap.data() as Record<string, unknown>;
-  const expiresAtMs = Number(data.expiresAtMs || 0);
-  if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) {
+  const expiresTs = data.expiresAt as { toMillis?: () => number } | undefined;
+  const expiresAtMs = Number(
+    data.expiresAtMs ||
+      (expiresTs && typeof expiresTs.toMillis === 'function' ? expiresTs.toMillis() : 0),
+  );
+  if (!options?.allowExpired && (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now())) {
     throw new Error('This share link has expired. Ask the sender for a fresh link.');
   }
   const createdTs = data.createdAt as { toMillis?: () => number } | undefined;
+  const updatedTs = data.updatedAt as { toMillis?: () => number } | undefined;
   const createdAtMs =
     createdTs && typeof createdTs.toMillis === 'function' ? createdTs.toMillis() : Date.now();
+  const updatedAtMs =
+    updatedTs && typeof updatedTs.toMillis === 'function' ? updatedTs.toMillis() : createdAtMs;
 
   return {
     shareId: String(data.shareId || shareId),
@@ -442,6 +512,7 @@ export async function fetchCloudShareMeta(shareId: string): Promise<CloudShareRe
         ? data.kind
         : 'archive',
     createdAtMs,
+    updatedAtMs,
     expiresAtMs,
     expiryOption:
       data.expiryOption === '24h' || data.expiryOption === '30d' ? data.expiryOption : '7d',
@@ -452,8 +523,240 @@ export async function fetchCloudShareMeta(shareId: string): Promise<CloudShareRe
     isPasswordProtected: Boolean(data.isPasswordProtected),
     salt: String(data.salt || ''),
     iv: String(data.iv || ''),
+    lastActionId: typeof data.lastActionId === 'string' ? data.lastActionId : undefined,
     shareUrl: getShareUrl(shareId),
   };
+}
+
+export async function extendCloudShareExpiry(params: {
+  shareId: string;
+  ownerToken?: string;
+  currentExpiresAtMs: number;
+  addDays?: number;
+  setDays?: number;
+  onProgress?: (label: string) => void;
+}): Promise<{
+  mode: 'updated' | 'republished';
+  record: CloudShareRecord;
+  previousShareId: string;
+}> {
+  const { shareId, ownerToken, currentExpiresAtMs, addDays, setDays, onProgress } = params;
+  const token = ownerToken?.trim() || '';
+  if (!token || token.length < 16) {
+    throw new Error('An editing token (16+ chars) is required to extend this share.');
+  }
+
+  const nowMs = Date.now();
+  const { nextExpiresAtMs, nextExpiryOption, alreadyAtCap } = computeExtendedExpiry({
+    nowMs,
+    currentExpiresAtMs,
+    addDays,
+    setDays,
+  });
+  if (alreadyAtCap) {
+    throw new Error('This share is already at the 30-day maximum expiration limit.');
+  }
+
+  const actionId = generateShareId();
+  onProgress?.('Extending expiration...');
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'shares', shareId, 'actions', actionId), {
+      shareId,
+      actionId,
+      actionType: 'extend',
+      ownerToken: token,
+      requestedExpiresAtMs: nextExpiresAtMs,
+      requestedExpiryOption: nextExpiryOption,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'shares', shareId), {
+      expiresAt: Timestamp.fromMillis(nextExpiresAtMs),
+      expiresAtMs: nextExpiresAtMs,
+      expiryOption: nextExpiryOption,
+      updatedAt: serverTimestamp(),
+      lastActionId: actionId,
+    });
+    await batch.commit();
+
+    const refreshed = await fetchCloudShareMeta(shareId, { allowExpired: true });
+    return {
+      mode: 'updated',
+      record: {
+        ...refreshed,
+        ownerToken: token,
+        ownerTokenFingerprint: await computeTokenFingerprint(token),
+      },
+      previousShareId: shareId,
+    };
+  } catch (error) {
+    if (!isFirestorePermissionDenied(error)) {
+      handleFirestoreError(error, OperationType.UPDATE, `shares/${shareId}`);
+    }
+  }
+
+  // Fallback when legacy deployed Firestore rules have `allow update: if false`:
+  // clone encrypted/compressed chunks into a fresh extended share document.
+  onProgress?.('Reading existing archive chunks...');
+  const currentMeta = await fetchCloudShareMeta(shareId);
+  const chunkCount = Math.max(1, currentMeta.chunkCount);
+  const chunkPayloads: string[] = new Array(chunkCount);
+  const readBatchSize = 6;
+  for (let start = 0; start < chunkCount; start += readBatchSize) {
+    const indices = Array.from(
+      { length: Math.min(readBatchSize, chunkCount - start) },
+      (_, offset) => start + offset,
+    );
+    await Promise.all(
+      indices.map(async (index) => {
+        const snap = await getDoc(doc(db, 'shares', shareId, 'chunks', `c_${index}`));
+        if (!snap.exists()) {
+          throw new Error('Original share chunks are no longer available to extend.');
+        }
+        const chunkData = snap.data() as { data?: string };
+        if (typeof chunkData.data !== 'string') {
+          throw new Error('Could not read original share chunk.');
+        }
+        chunkPayloads[index] = chunkData.data;
+      }),
+    );
+  }
+
+  const newShareId = generateShareId();
+  const newToken = generateOwnerToken();
+  const [newTokenHash, newFingerprint] = await Promise.all([
+    sha256Base64(newToken),
+    computeTokenFingerprint(newToken),
+  ]);
+  const createdAtMs = Date.now();
+  const baseShareDoc = {
+    shareId: newShareId,
+    name: currentMeta.name,
+    kind: currentMeta.kind,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    expiresAt: Timestamp.fromMillis(nextExpiresAtMs),
+    expiresAtMs: nextExpiresAtMs,
+    expiryOption: nextExpiryOption,
+    fileCount: currentMeta.fileCount,
+    totalSizeBytes: currentMeta.totalSizeBytes,
+    compressedSizeBytes: currentMeta.compressedSizeBytes,
+    chunkCount,
+    isPasswordProtected: currentMeta.isPasswordProtected,
+    salt: currentMeta.salt,
+    iv: currentMeta.iv,
+  };
+
+  onProgress?.('Publishing extended link...');
+  let createdWithMeta = false;
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'shares', newShareId), { ...baseShareDoc, lastActionId: '' });
+    batch.set(doc(db, 'shares', newShareId, 'meta', 'owner'), {
+      shareId: newShareId,
+      ownerTokenHash: newTokenHash,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+    createdWithMeta = true;
+  } catch (err) {
+    if (isFirestorePermissionDenied(err)) {
+      await setDoc(doc(db, 'shares', newShareId), baseShareDoc);
+    } else {
+      handleFirestoreError(err, OperationType.CREATE, `shares/${newShareId}`);
+    }
+  }
+
+  const writeBatchSize = 5;
+  for (let start = 0; start < chunkCount; start += writeBatchSize) {
+    const indices = Array.from(
+      { length: Math.min(writeBatchSize, chunkCount - start) },
+      (_, offset) => start + offset,
+    );
+    await Promise.all(
+      indices.map(async (index) => {
+        await setDoc(doc(db, 'shares', newShareId, 'chunks', `c_${index}`), {
+          shareId: newShareId,
+          index,
+          data: chunkPayloads[index],
+          createdAt: serverTimestamp(),
+        });
+      }),
+    );
+  }
+
+  return {
+    mode: 'republished',
+    previousShareId: shareId,
+    record: {
+      shareId: newShareId,
+      name: currentMeta.name,
+      kind: currentMeta.kind,
+      createdAtMs,
+      updatedAtMs: createdAtMs,
+      expiresAtMs: nextExpiresAtMs,
+      expiryOption: nextExpiryOption,
+      fileCount: currentMeta.fileCount,
+      totalSizeBytes: currentMeta.totalSizeBytes,
+      compressedSizeBytes: currentMeta.compressedSizeBytes,
+      chunkCount,
+      isPasswordProtected: currentMeta.isPasswordProtected,
+      salt: currentMeta.salt,
+      iv: currentMeta.iv,
+      lastActionId: createdWithMeta ? '' : undefined,
+      ownerToken: newToken,
+      ownerTokenFingerprint: newFingerprint,
+      shareUrl: getShareUrl(newShareId),
+    },
+  };
+}
+
+export async function revokeCloudShare(params: {
+  shareId: string;
+  ownerToken?: string;
+}): Promise<CloudShareRecord> {
+  const { shareId, ownerToken } = params;
+  const token = ownerToken?.trim() || '';
+  if (!token || token.length < 16) {
+    throw new Error('An editing token (16+ chars) is required to revoke this share.');
+  }
+
+  const revokeMs = Math.max(1_000_000_000_001, Date.now() - 60_000);
+  const actionId = generateShareId();
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'shares', shareId, 'actions', actionId), {
+      shareId,
+      actionId,
+      actionType: 'revoke',
+      ownerToken: token,
+      requestedExpiresAtMs: revokeMs,
+      requestedExpiryOption: '24h',
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'shares', shareId), {
+      expiresAt: serverTimestamp(),
+      expiresAtMs: revokeMs,
+      expiryOption: '24h',
+      updatedAt: serverTimestamp(),
+      lastActionId: actionId,
+    });
+    await batch.commit();
+
+    const refreshed = await fetchCloudShareMeta(shareId, { allowExpired: true });
+    return {
+      ...refreshed,
+      ownerToken: token,
+      ownerTokenFingerprint: await computeTokenFingerprint(token),
+    };
+  } catch (error) {
+    if (isFirestorePermissionDenied(error)) {
+      throw new Error(
+        'Could not revoke share. Either the editing token did not match or updated firestore.rules must be deployed to Firebase.',
+      );
+    }
+    handleFirestoreError(error, OperationType.UPDATE, `shares/${shareId}`);
+  }
 }
 
 export async function openCloudShare(params: {

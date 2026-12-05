@@ -7,6 +7,7 @@ export interface CloudShareRecord {
   name: string;
   kind: ShareKind;
   createdAtMs: number;
+  updatedAtMs?: number;
   expiresAtMs: number;
   expiryOption: ExpiryOption;
   fileCount: number;
@@ -16,7 +17,19 @@ export interface CloudShareRecord {
   isPasswordProtected: boolean;
   salt: string;
   iv: string;
+  lastActionId?: string;
+  ownerToken?: string;
+  ownerTokenFingerprint?: string;
   shareUrl: string;
+}
+
+export type LiveShareSyncStatus = 'synced' | 'revoked' | 'missing' | 'stale';
+
+export interface LiveShareEntry extends CloudShareRecord {
+  savedAtMs: number;
+  lastSyncedAtMs?: number;
+  syncStatus: LiveShareSyncStatus;
+  replacedByShareId?: string;
 }
 
 export interface WorkspaceFile {
@@ -27,4 +40,12 @@ export interface WorkspaceFile {
   edited?: boolean;
 }
 
-export type DialogKind = 'how' | 'privacy' | 'limits' | 'images' | 'pdf' | 'qr' | null;
+export type DialogKind =
+  | 'how'
+  | 'privacy'
+  | 'limits'
+  | 'images'
+  | 'pdf'
+  | 'qr'
+  | 'details'
+  | null;

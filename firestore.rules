@@ -95,7 +95,8 @@ service cloud.firestore {
           'chunkCount',
           'isPasswordProtected',
           'salt',
-          'iv'
+          'iv',
+          'lastActionId'
         ])
         && data.keys().hasOnly([
           'shareId',
@@ -112,7 +113,8 @@ service cloud.firestore {
           'chunkCount',
           'isPasswordProtected',
           'salt',
-          'iv'
+          'iv',
+          'lastActionId'
         ])
         && data.shareId is string
         && data.shareId.size() >= 16
@@ -148,6 +150,9 @@ service cloud.firestore {
         && data.salt.size() <= 64
         && data.iv is string
         && data.iv.size() <= 64
+        && data.lastActionId is string
+        && data.lastActionId.size() <= 64
+        && (data.lastActionId == '' || isValidShareId(data.lastActionId))
         && (!data.isPasswordProtected || (data.salt.size() >= 8 && data.iv.size() >= 8));
     }
 
@@ -176,6 +181,62 @@ service cloud.firestore {
         && data.data is string
         && data.data.size() >= 1
         && data.data.size() <= 850000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidOwnerMeta(data, shareId) {
+      return data.keys().hasAll([
+          'shareId',
+          'ownerTokenHash',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'shareId',
+          'ownerTokenHash',
+          'createdAt'
+        ])
+        && data.shareId is string
+        && isValidShareId(data.shareId)
+        && data.shareId == shareId
+        && data.ownerTokenHash is string
+        && data.ownerTokenHash.size() == 44
+        && data.createdAt is timestamp;
+    }
+
+    function isValidShareAction(data, shareId, actionId) {
+      return data.keys().hasAll([
+          'shareId',
+          'actionId',
+          'actionType',
+          'ownerToken',
+          'requestedExpiresAtMs',
+          'requestedExpiryOption',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'shareId',
+          'actionId',
+          'actionType',
+          'ownerToken',
+          'requestedExpiresAtMs',
+          'requestedExpiryOption',
+          'createdAt'
+        ])
+        && data.shareId is string
+        && isValidShareId(data.shareId)
+        && data.shareId == shareId
+        && data.actionId is string
+        && isValidShareId(data.actionId)
+        && data.actionId == actionId
+        && data.actionType is string
+        && data.actionType in ['extend', 'revoke']
+        && data.ownerToken is string
+        && data.ownerToken.size() >= 16
+        && data.ownerToken.size() <= 128
+        && data.requestedExpiresAtMs is int
+        && data.requestedExpiresAtMs > 1000000000000
+        && data.requestedExpiryOption is string
+        && data.requestedExpiryOption in ['24h', '7d', '30d']
         && data.createdAt is timestamp;
     }
 
@@ -208,7 +269,7 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && isVerifiedUser() && isOwner(userId);
     }
 
-    // Unlisted cloud shares: never listable, readable only by exact high-entropy shareId, immutable once created.
+    // Unlisted shares: never listable, readable by exact shareId, mutable only via owner-token action batch.
     match /shares/{shareId} {
       allow get: if isValidShareId(shareId);
       allow list: if false;
@@ -216,12 +277,82 @@ service cloud.firestore {
       allow create: if isValidShareId(shareId)
         && !exists(/databases/$(database)/documents/shares/$(shareId))
         && isValidCloudShare(incoming(), shareId)
+        && incoming().lastActionId == ''
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().expiresAt > request.time
-        && incoming().expiresAt <= request.time + duration.value(32, 'd');
+        && incoming().expiresAt <= request.time + duration.value(32, 'd')
+        && existsAfter(/databases/$(database)/documents/shares/$(shareId)/meta/owner);
 
-      allow update, delete: if false;
+      allow update: if isValidShareId(shareId)
+        && isValidCloudShare(incoming(), shareId)
+        && incoming().shareId == existing().shareId
+        && incoming().name == existing().name
+        && incoming().kind == existing().kind
+        && incoming().createdAt == existing().createdAt
+        && incoming().fileCount == existing().fileCount
+        && incoming().totalSizeBytes == existing().totalSizeBytes
+        && incoming().compressedSizeBytes == existing().compressedSizeBytes
+        && incoming().chunkCount == existing().chunkCount
+        && incoming().isPasswordProtected == existing().isPasswordProtected
+        && incoming().salt == existing().salt
+        && incoming().iv == existing().iv
+        && incoming().updatedAt == request.time
+        && isValidShareId(incoming().lastActionId)
+        && incoming().lastActionId != existing().lastActionId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'expiresAt',
+          'expiresAtMs',
+          'expiryOption',
+          'updatedAt',
+          'lastActionId'
+        ])
+        && existsAfter(/databases/$(database)/documents/shares/$(shareId)/actions/$(incoming().lastActionId))
+        && getAfter(/databases/$(database)/documents/shares/$(shareId)/actions/$(incoming().lastActionId)).data.shareId == shareId
+        && getAfter(/databases/$(database)/documents/shares/$(shareId)/actions/$(incoming().lastActionId)).data.requestedExpiresAtMs == incoming().expiresAtMs
+        && getAfter(/databases/$(database)/documents/shares/$(shareId)/actions/$(incoming().lastActionId)).data.requestedExpiryOption == incoming().expiryOption
+        && (
+          (
+            getAfter(/databases/$(database)/documents/shares/$(shareId)/actions/$(incoming().lastActionId)).data.actionType == 'extend'
+            && incoming().expiresAt > request.time
+            && incoming().expiresAt <= request.time + duration.value(32, 'd')
+            && incoming().expiresAtMs > existing().expiresAtMs
+          ) || (
+            getAfter(/databases/$(database)/documents/shares/$(shareId)/actions/$(incoming().lastActionId)).data.actionType == 'revoke'
+            && incoming().expiresAt <= request.time
+          )
+        );
+
+      allow delete: if false;
+
+      match /meta/{metaId} {
+        allow get, list: if false;
+
+        allow create: if isValidShareId(shareId)
+          && metaId == 'owner'
+          && !exists(/databases/$(database)/documents/shares/$(shareId)/meta/owner)
+          && isValidOwnerMeta(incoming(), shareId)
+          && existsAfter(/databases/$(database)/documents/shares/$(shareId))
+          && incoming().createdAt == request.time;
+
+        allow update, delete: if false;
+      }
+
+      match /actions/{actionId} {
+        allow get, list: if false;
+
+        allow create: if isValidShareId(shareId)
+          && isValidShareId(actionId)
+          && !exists(/databases/$(database)/documents/shares/$(shareId)/actions/$(actionId))
+          && isValidShareAction(incoming(), shareId, actionId)
+          && exists(/databases/$(database)/documents/shares/$(shareId))
+          && exists(/databases/$(database)/documents/shares/$(shareId)/meta/owner)
+          && hashing.sha256(incoming().ownerToken.toUtf8()).toBase64()
+            == get(/databases/$(database)/documents/shares/$(shareId)/meta/owner).data.ownerTokenHash
+          && incoming().createdAt == request.time;
+
+        allow update, delete: if false;
+      }
 
       match /chunks/{chunkId} {
         allow get: if isValidShareId(shareId)
