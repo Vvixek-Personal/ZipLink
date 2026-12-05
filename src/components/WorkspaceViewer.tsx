@@ -27,7 +27,7 @@ import {
   Save,
   Search,
   WrapText,
-} from "lucide-react";
+} from "./Icons";
 import Markdown from "react-markdown";
 import hljs from "highlight.js/lib/core";
 import javascript from "highlight.js/lib/languages/javascript";
@@ -315,7 +315,7 @@ export function WorkspaceViewer({
     try {
       setFiles(next);
       setText(draft);
-      onNotify("Changes staged. Click Share updated link to publish a new cloud version.");
+      onNotify("Changes staged. Click Share updated link to publish a new share.");
     } catch (error) {
       onNotify((error as Error).message, true);
     } finally {
@@ -458,8 +458,6 @@ export function WorkspaceViewer({
               {formatBytes(
                 files.reduce((sum, file) => sum + file.blob.size, 0),
               )}
-              <span className="text-dot" />A little less friction. A better
-              handoff.
             </p>
           </div>
         </div>
@@ -504,7 +502,7 @@ export function WorkspaceViewer({
             )}
             <span>
               {sharing
-                ? "Uploading to cloud..."
+                ? "Uploading..."
                 : files.some((file) => file.edited)
                   ? "Share updated link"
                   : "Share workspace"}
@@ -573,7 +571,7 @@ export function WorkspaceViewer({
             </div>
             <div className="explorer-note">
               <LockKeyhole size={12} />
-              Cloud-hosted snapshot
+              Sandboxed preview
             </div>
           </aside>
         )}
@@ -765,10 +763,10 @@ export function WorkspaceViewer({
                 {text === original ? (
                   <div className="file-empty-state">
                     <Check size={30} />
-                    <h3>Right where you left it.</h3>
+                    <h3>No changes yet</h3>
                     <p>
-                      This file matches the original. Make an edit to see your
-                      changes here.
+                      This file matches the original upload. Edit the file to
+                      compare changes here.
                     </p>
                   </div>
                 ) : (
@@ -835,7 +833,7 @@ export function WorkspaceViewer({
               >
                 <div className="file-empty-state">
                   <FileText size={35} />
-                  <h3>Your PDF is ready.</h3>
+                  <h3>PDF ready to download</h3>
                   <p>Your browser does not support inline PDF viewing.</p>
                   <button className="primary-button" onClick={downloadCurrent}>
                     Download PDF
@@ -848,8 +846,8 @@ export function WorkspaceViewer({
                 <File size={35} />
                 <h3>
                   {active
-                    ? "A little mystery, safely stored."
-                    : "Pick a file. Take a look."}
+                    ? "Preview unavailable"
+                    : "No file selected"}
                 </h3>
                 <p>
                   {active

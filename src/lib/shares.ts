@@ -6,7 +6,7 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
-} from 'firebase/firestore';
+} from '@firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import type { ExpiryOption } from '../shared/types';
 import type { CloudShareRecord, ShareKind, WorkspaceFile } from '../types';
@@ -321,12 +321,12 @@ export async function createCloudShare(params: {
   }
 
   if (payloadBytes.byteLength > MAX_UPLOAD) {
-    throw new Error('Compressed share exceeds the 50 MB cloud upload limit.');
+    throw new Error('Compressed share exceeds the 50 MB upload limit.');
   }
 
   const chunkCount = Math.max(1, Math.ceil(payloadBytes.byteLength / CHUNK_RAW_BYTES));
   if (chunkCount > MAX_CHUNKS) {
-    throw new Error('Share exceeds maximum cloud chunk count. Please upload a smaller archive.');
+    throw new Error('Share exceeds the maximum chunk limit. Please upload a smaller archive.');
   }
 
   const shareId = generateShareId();
@@ -336,7 +336,7 @@ export async function createCloudShare(params: {
   const expiresAtMs = createdAtMs + safeDays * 86400000;
   const kind = detectKind(files);
 
-  onProgress?.('Creating cloud share...');
+  onProgress?.('Creating share...');
   const sharePath = `shares/${shareId}`;
   try {
     await setDoc(doc(db, 'shares', shareId), {
@@ -388,7 +388,7 @@ export async function createCloudShare(params: {
         }
         uploaded += 1;
         const pct = Math.round((uploaded / chunkCount) * 100);
-        onProgress?.(chunkCount > 1 ? `Uploading to cloud (${pct}%)...` : 'Uploading to cloud...');
+        onProgress?.(chunkCount > 1 ? `Uploading (${pct}%)...` : 'Uploading...');
       }),
     );
   }
@@ -494,13 +494,13 @@ export async function openCloudShare(params: {
         }
         const chunkData = snap.data() as { data?: string };
         if (typeof chunkData.data !== 'string') {
-          throw new Error('Could not decode cloud share chunk.');
+          throw new Error('Could not decode share chunk.');
         }
         chunkArrays[index] = fromBase64(chunkData.data);
         loaded += 1;
         const pct = Math.round((loaded / chunkCount) * 100);
         onProgress?.(
-          chunkCount > 1 ? `Downloading from cloud (${pct}%)...` : 'Downloading from cloud...',
+          chunkCount > 1 ? `Downloading (${pct}%)...` : 'Downloading...',
         );
       }),
     );
@@ -700,14 +700,14 @@ export async function importGitHub(
 export function exampleFiles(): WorkspaceFile[] {
   const content: Record<string, string> = {
     'README.md':
-      '# A lighter file handoff\n\nWelcome to your ZipLink workspace. Everything you need, in one cloud link.\n\n## Make yourself at home\n\n- Browse files in the explorer\n- Preview Markdown and syntax-highlighted code\n- Edit files and create a new cloud share link\n- Export the complete project or its context\n\n## Built with care\n\nSmall details. Less friction. Better handoffs.\n\n```bash\nnpm install\nnpm run dev\n```\n',
+      '# Starter Project\n\nAn example workspace loaded in ZipLink.\n\n## Features\n\n- Browse files in the explorer\n- Preview Markdown and syntax-highlighted code\n- Edit files, inspect diffs, and create a share link\n- Export the archive or `context.md`\n\n```bash\nnpm install\nnpm run dev\n```\n',
     'src/App.tsx':
-      "import { useState } from 'react';\nimport './styles.css';\n\nexport default function App() {\n  const [count, setCount] = useState(0);\n\n  return (\n    <main className=\"welcome\">\n      <h1>Good things start with a link.</h1>\n      <p>A little less friction. A lot more possibility.</p>\n      <button onClick={() => setCount(count + 1)}>\n        You clicked {count} times\n      </button>\n    </main>\n  );\n}\n",
+      "import { useState } from 'react';\nimport './styles.css';\n\nexport default function App() {\n  const [count, setCount] = useState(0);\n\n  return (\n    <main className=\"welcome\">\n      <h1>ZipLink Example</h1>\n      <p>Edit this component and save to inspect the diff view.</p>\n      <button onClick={() => setCount(count + 1)}>\n        Count: {count}\n      </button>\n    </main>\n  );\n}\n",
     'src/styles.css':
       ':root {\n  font-family: "DM Sans", sans-serif;\n  color: #192235;\n  background: #f7f8fc;\n}\n\n.welcome {\n  max-width: 720px;\n  margin: 100px auto;\n  text-align: center;\n}\n\nbutton {\n  border: 0;\n  border-radius: 8px;\n  padding: 12px 20px;\n  color: white;\n  background: #3465ee;\n  cursor: pointer;\n}\n',
     'package.json': JSON.stringify(
       {
-        name: 'a-fresh-start',
+        name: 'ziplink-example',
         version: '1.0.0',
         private: true,
         scripts: { dev: 'vite', build: 'vite build' },

@@ -157,7 +157,7 @@ export async function saveShareCardPng(params: {
 
   ctx.fillStyle = '#57709c';
   ctx.font = '600 15px monospace';
-  ctx.fillText('SHARED FILE HANDOFF', 60, 186);
+  ctx.fillText('SHARED ARCHIVE', 60, 186);
 
   ctx.fillStyle = '#17253e';
   let size = 54;

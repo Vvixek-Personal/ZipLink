@@ -8,7 +8,6 @@ import {
   ChevronRight,
   CircleHelp,
   Clock3,
-  Cloud,
   CloudUpload,
   Code2,
   Command,
@@ -37,7 +36,7 @@ import {
   Sun,
   Upload,
   X,
-} from "lucide-react";
+} from "./components/Icons";
 import QRCode from "qrcode";
 import { Github } from "./components/GithubIcon";
 import {
@@ -101,7 +100,7 @@ function formatFriendlyError(error: unknown, fallback: string): string {
     const parsed = JSON.parse(raw) as { error?: string };
     if (parsed && typeof parsed.error === "string") {
       if (parsed.error.includes("Missing or insufficient permissions")) {
-        return "Cloud sharing permissions are unavailable right now. Make sure Firestore rules are deployed for this project.";
+        return "Sharing permissions are unavailable right now. Check that Firestore rules are deployed.";
       }
       return parsed.error;
     }
@@ -213,7 +212,7 @@ function AppContent() {
       return;
     }
     try {
-      setBusyLabel("Loading cloud share...");
+      setBusyLabel("Loading share...");
       const files = await openCloudShare({
         record,
         password: secret,
@@ -239,7 +238,7 @@ function AppContent() {
       }
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (error) {
-      const msg = formatFriendlyError(error, "Could not open this cloud share.");
+      const msg = formatFriendlyError(error, "Could not open this share.");
       if (record.isPasswordProtected) {
         setUnlockError(msg);
       } else {
@@ -256,7 +255,7 @@ function AppContent() {
         return;
       }
       setPage("loading");
-      setBusyLabel("Connecting to cloud share...");
+      setBusyLabel("Loading share...");
       try {
         const record = await fetchCloudShareMeta(shareId);
         await openCloudRecord(record, "", false);
@@ -409,7 +408,7 @@ function AppContent() {
       if (page !== "workspace") goHome();
       if (kind) {
         notify(
-          `${prepared.files.length === 1 ? "Your file is" : `${prepared.files.length} files are`} ready. Create a cloud link when you're ready.`,
+          `${prepared.files.length === 1 ? "File is" : `${prepared.files.length} files are`} ready to share.`,
         );
       }
     } catch (error) {
@@ -445,7 +444,7 @@ function AppContent() {
           setGithubUrl(pasted);
           setTab("github");
           setFormError("");
-          notify("Repository link added. Ready to import when you are.");
+          notify("Repository URL added.");
         }
       }
     };
@@ -526,7 +525,7 @@ function AppContent() {
     } catch (error) {
       const msg = formatFriendlyError(
         error,
-        "Cloud upload failed. Please try again.",
+        "Upload failed. Please try again.",
       );
       setFormError(msg);
       notify(msg, true);
@@ -546,7 +545,7 @@ function AppContent() {
     setViewerDirty(false);
     setViewer({
       files: exampleFiles(),
-      title: "a-fresh-start.zip",
+      title: "ziplink-example.zip",
       example: true,
     });
     setPage("viewer");
@@ -563,7 +562,7 @@ function AppContent() {
   const ThemeIcon = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
   const searchActions = [
     {
-      name: "Create a new cloud share",
+      name: "New share",
       detail: "Upload files or import a GitHub repository",
       icon: CloudUpload,
       action: () => {
@@ -572,7 +571,7 @@ function AppContent() {
     },
     {
       name: "Image gallery",
-      detail: "A clean gallery link for your images",
+      detail: "Create a browsable gallery link from images",
       icon: ImageIcon,
       action: () => setDialog("images"),
     },
@@ -583,8 +582,8 @@ function AppContent() {
       action: () => setDialog("pdf"),
     },
     {
-      name: "Explore an example project",
-      detail: "Browse, edit, and share code",
+      name: "Example workspace",
+      detail: "Browse, edit, and export a sample project",
       icon: Code2,
       action: openExample,
     },
@@ -688,14 +687,14 @@ function AppContent() {
               <div className="hero-text">
                 <div className="eyebrow">
                   <i />
-                  CLOUD FILE SHARING
+                  ZIP & FILE SHARING
                 </div>
                 <h1>
-                  One drop. <span>One cloud link.</span>
+                  One drop. <span>One link.</span>
                 </h1>
                 <p>
-                  Share ZIP archives, folders, PDFs, and images online. Opens on
-                  any device and any network.
+                  Share ZIP archives, folders, PDFs, and images with an expiring
+                  link and QR code.
                 </p>
               </div>
               <FlightArt />
@@ -719,8 +718,8 @@ function AppContent() {
                         <CloudUpload size={22} strokeWidth={1.7} />
                       </span>
                       <div>
-                        <h2>Create a cloud share</h2>
-                        <p>Upload once. Share across every device and network.</p>
+                        <h2>New share</h2>
+                        <p>Upload files or import a public GitHub repository.</p>
                       </div>
                       <span className={`ready-status ${busy ? "working" : ""}`}>
                         <i />
@@ -728,7 +727,7 @@ function AppContent() {
                           ? "Uploading"
                           : selected.length
                             ? "Files ready"
-                            : "Cloud ready"}
+                            : "Ready"}
                       </span>
                     </div>
 
@@ -822,8 +821,8 @@ function AppContent() {
                                 <span>
                                   <Check size={15} />
                                   {selected.length === 1
-                                    ? "Your file is ready"
-                                    : `${selected.length} files, ready to upload`}
+                                    ? "1 file selected"
+                                    : `${selected.length} files selected`}
                                 </span>
                                 <button
                                   type="button"
@@ -906,8 +905,8 @@ function AppContent() {
                                 <FolderArt />
                                 <strong>
                                   {dragging
-                                    ? "A little closer. Drop them here."
-                                    : "Drop your files. We will host them."}
+                                    ? "Drop files to add them"
+                                    : "Drop ZIP, PDF, folders, or images"}
                                 </strong>
                               </button>
                               <div className="browse-line">
@@ -944,10 +943,10 @@ function AppContent() {
                                     ? "Drive"
                                     : "Surfer"
                                 }
-                                label={busyLabel || "Uploading to cloud..."}
+                                label={busyLabel || "Uploading..."}
                               />
                               <span>
-                                Syncing your files to cloud storage.
+                                Preparing and uploading files.
                               </span>
                             </div>
                           )}
@@ -964,10 +963,10 @@ function AppContent() {
                           <span className="github-large-icon">
                             <Github size={30} strokeWidth={1.4} />
                           </span>
-                          <h3>A whole project. One cloud link.</h3>
+                          <h3>Import a GitHub repository</h3>
                           <p>
-                            Import a public repository and publish an instant
-                            share link with QR code.
+                            Fetch a public repository into an expiring share link
+                            with QR code.
                           </p>
                           <label htmlFor="github-url">
                             GitHub repository URL
@@ -1049,7 +1048,7 @@ function AppContent() {
                             <span />
                           </button>
                         </div>
-                        <p>Encrypted before reaching the cloud.</p>
+                        <p>Encrypted in your browser before upload.</p>
                       </div>
                     </div>
                     <AnimatePresence>
@@ -1099,7 +1098,7 @@ function AppContent() {
                       <div className="sensitive-warning">
                         <ShieldCheck size={16} />
                         <div>
-                          <strong>A quick check before you share.</strong>
+                          <strong>Sensitive filenames detected</strong>
                           <p>
                             {sensitiveFiles.length} filename
                             {sensitiveFiles.length > 1 ? "s" : ""} may contain
@@ -1137,8 +1136,8 @@ function AppContent() {
                       )}
                       <span>
                         {busy
-                          ? busyLabel || "Uploading to cloud..."
-                          : "Create cloud share link"}
+                          ? busyLabel || "Uploading..."
+                          : "Create share link"}
                       </span>
                       {!busy && <ArrowRight size={17} />}
                     </button>
@@ -1146,7 +1145,7 @@ function AppContent() {
                   <div className="upload-panel-footer">
                     <span>
                       <Globe size={13} />
-                      Cloud-hosted. Accessible from any device.
+                      Expiring links with optional password protection
                     </span>
                     <button type="button" onClick={() => setDialog("limits")}>
                       Upload limits
@@ -1155,9 +1154,9 @@ function AppContent() {
                   </div>
                 </form>
                 <div className="upload-bottom-note">
-                  <span>Less sending. More sharing.</span>
+                  <span>Want to test the viewer first?</span>
                   <button onClick={openExample}>
-                    Take a look around
+                    Open example workspace
                     <ArrowUpRight size={12} />
                   </button>
                 </div>
@@ -1171,11 +1170,11 @@ function AppContent() {
                 <section className="toolkit-panel">
                   <div className="toolkit-heading">
                     <Grid2X2 size={17} />
-                    <h2>Sharing toolkit</h2>
+                    <h2>Toolkit</h2>
                     <span>3 tools</span>
                   </div>
                   <p className="toolkit-intro">
-                    A few good tools. A smoother cloud handoff.
+                    Focused viewers for images, PDFs, and source code.
                   </p>
                   <div className="tool-list">
                     <button
@@ -1190,7 +1189,7 @@ function AppContent() {
                           Image gallery<span className="new-label">NEW</span>
                         </strong>
                         <span>
-                          Your images. A beautiful, browsable gallery.
+                          Browsable grid for multi-image shares.
                         </span>
                       </span>
                       <ChevronRight size={16} className="tool-arrow" />
@@ -1204,7 +1203,7 @@ function AppContent() {
                       </span>
                       <span className="tool-copy">
                         <strong>PDF workspace</strong>
-                        <span>One place to read and share documents.</span>
+                        <span>Inline reader with zoom and search.</span>
                       </span>
                       <ChevronRight size={16} className="tool-arrow" />
                     </button>
@@ -1214,7 +1213,7 @@ function AppContent() {
                       </span>
                       <span className="tool-copy">
                         <strong>Code explorer</strong>
-                        <span>Browse, edit, and share your projects.</span>
+                        <span>Inspect, edit, and diff text files.</span>
                       </span>
                       <ChevronRight size={16} className="tool-arrow" />
                     </button>
@@ -1224,10 +1223,10 @@ function AppContent() {
                     <span>
                       QR codes for every ZIP, PDF, and gallery.
                       <br />
-                      <small>Scan from any phone or network to open.</small>
+                      <small>Scan to open on any screen.</small>
                     </span>
                     <button
-                      aria-label="Learn about cloud sharing"
+                      aria-label="How ZipLink works"
                       onClick={() => setDialog("how")}
                     >
                       <ArrowUpRight size={15} />
@@ -1241,17 +1240,17 @@ function AppContent() {
                   <div className="privacy-copy">
                     <span className="privacy-eyebrow">
                       <i />
-                      PRIVATE BY DESIGN
+                      PRIVATE BY DEFAULT
                     </span>
                     <strong>
-                      Unlisted cloud links.
+                      Unlisted links.
                       <br />
-                      Your peace of mind.
+                      Auto-expiring shares.
                     </strong>
                     <span>
-                      No accounts. No public directories.
+                      No accounts or public directories.
                       <br />
-                      Encrypted cloud handoffs on your terms.
+                      Optional client-side encryption.
                     </span>
                   </div>
                   <LockArt />
@@ -1287,7 +1286,7 @@ function AppContent() {
                 );
               } catch (error) {
                 notify(
-                  formatFriendlyError(error, "Could not create cloud share."),
+                  formatFriendlyError(error, "Could not create share."),
                   true,
                 );
               } finally {
@@ -1303,12 +1302,12 @@ function AppContent() {
             <div className="success-top">
               <div className="eyebrow">
                 <i />
-                READY FOR ANY DEVICE & NETWORK
+                SHARE CREATED
               </div>
               <h1>
-                Good things. <span>Shared online.</span>
+                Your link is <span>ready.</span>
               </h1>
-              <p>Your cloud link and QR code are live and ready to share.</p>
+              <p>Copy the URL or scan the QR code to share these files.</p>
             </div>
             <div className="success-panel">
               <ShineBorder
@@ -1319,7 +1318,7 @@ function AppContent() {
               <span className="success-check">
                 <Check size={25} strokeWidth={2} />
               </span>
-              <h2>Your cloud link is ready.</h2>
+              <h2>Share link ready</h2>
               <p className="success-filename">
                 {success.name}
                 <span className="text-dot" />
@@ -1327,10 +1326,10 @@ function AppContent() {
                 <span className="text-dot" />
                 {formatBytes(success.totalSizeBytes)}
               </p>
-              <div className="success-link">
+              <div className="success-link mb-5">
                 <Link2 size={18} />
                 <input
-                  aria-label="Your cloud share link"
+                  aria-label="Share link"
                   value={success.shareUrl}
                   readOnly
                   onClick={(event) => event.currentTarget.select()}
@@ -1341,9 +1340,7 @@ function AppContent() {
                     try {
                       await copyText(success.shareUrl);
                       setCopied(true);
-                      notify(
-                        "Cloud link copied. Open it on any device or network.",
-                      );
+                      notify("Link copied to clipboard.");
                     } catch (error) {
                       notify((error as Error).message, true);
                     }
@@ -1352,18 +1349,6 @@ function AppContent() {
                   {copied ? <Check size={15} /> : <Copy size={15} />}
                   {copied ? "Copied" : "Copy link"}
                 </button>
-              </div>
-              <div className="share-link-explanation">
-                <span>
-                  <Cloud size={16} />
-                </span>
-                <div>
-                  <strong>Hosted in the cloud. No local-only limits.</strong>
-                  <p>
-                    Anyone with this link or QR code can open and download these
-                    files from any browser, phone, or network until it expires.
-                  </p>
-                </div>
               </div>
               <div className="success-details">
                 <span>
@@ -1433,10 +1418,10 @@ function AppContent() {
           <div className="page-message">
             <LoadingState
               variant="Orbit"
-              label={busyLabel || "Opening your cloud handoff."}
+              label={busyLabel || "Opening share..."}
             />
-            <h1>Opening your cloud handoff.</h1>
-            <p>Fetching your files from the cloud.</p>
+            <h1>Opening share</h1>
+            <p>Downloading and unpacking files.</p>
           </div>
         )}
         {page === "error" && (
@@ -1444,7 +1429,7 @@ function AppContent() {
             <span className="page-message-icon">
               <Link2 size={29} />
             </span>
-            <h1>This link needs a fresh start.</h1>
+            <h1>Link unavailable</h1>
             <p>{routeError}</p>
             <button className="primary-button" onClick={goHome}>
               Back to workspace
@@ -1460,10 +1445,10 @@ function AppContent() {
             <BrandMark small />
             <strong>ZipLink</strong>
             <span className="footer-brand-divider" />
-            <span>Cloud file handoffs.</span>
+            <span>Temporary archive & file sharing.</span>
           </div>
           <div className="footer-links">
-            <span>Accessible from any device and network.</span>
+            <span>Unlisted expiring links.</span>
             <button onClick={() => setDialog("privacy")}>
               Privacy
               <ArrowUpRight size={11} />
@@ -1513,8 +1498,8 @@ function AppContent() {
 
       <Modal
         open={dialog === "how"}
-        title="Cloud sharing, without the friction."
-        subtitle="No accounts. No local-only browser locks. Just a link."
+        title="How ZipLink works"
+        subtitle="Upload files, set an expiry, and share a link or QR code."
         onClose={() => setDialog(null)}
       >
         <div className="how-steps">
@@ -1522,20 +1507,20 @@ function AppContent() {
             {
               number: "01",
               Icon: CloudUpload,
-              title: "Drop something good.",
-              text: "Choose files, a folder, a ZIP, a PDF, images, or import a public GitHub repository.",
+              title: "Select files or a repo.",
+              text: "Upload files, folders, ZIPs, PDFs, images, or import a public GitHub repository.",
             },
             {
               number: "02",
               Icon: Link2,
-              title: "Hosted online automatically.",
-              text: "Set an expiration and optional password. Your archive is uploaded to Cloud Firestore.",
+              title: "Configure expiry and lock.",
+              text: "Choose a 24-hour, 7-day, or 30-day lifetime and optional password encryption.",
             },
             {
               number: "03",
               Icon: Globe,
-              title: "Open from any device.",
-              text: "Copy the link or scan the QR code from any phone, laptop, or network to browse and download.",
+              title: "Share link or QR code.",
+              text: "Copy the unlisted URL or scan the QR code to browse and download files.",
             },
           ].map((step) => (
             <div className="how-step" key={step.number}>
@@ -1553,8 +1538,8 @@ function AppContent() {
         <div className="info-note">
           <Info size={16} />
           <p>
-            Every share gets a dedicated cloud URL and scannable QR code — even
-            large ZIP archives up to 50 MB.
+            Every share includes an unlisted URL and scannable QR code for
+            archives up to 50 MB.
           </p>
         </div>
         <button
@@ -1564,26 +1549,25 @@ function AppContent() {
             if (page !== "workspace") goHome();
           }}
         >
-          Make your first cloud handoff
+          Start sharing
           <ArrowRight size={16} />
         </button>
       </Modal>
 
       <Modal
         open={dialog === "privacy"}
-        title="Your files. Your peace of mind."
-        subtitle="How ZipLink handles your cloud handoffs."
+        title="Privacy & security"
+        subtitle="How ZipLink protects uploaded files."
         onClose={() => setDialog(null)}
       >
         <div className="privacy-details">
           <div>
-            <Cloud size={20} />
+            <Link2 size={20} />
             <div>
-              <h3>Unlisted cloud storage.</h3>
+              <h3>Unlisted random links.</h3>
               <p>
-                Shares are uploaded to Cloud Firestore under a 24-character
-                random ID. Directory listing is blocked at the database rules
-                level — nobody can browse or discover your link.
+                Shares use a 24-character random ID with directory listing
+                disabled, so links cannot be browsed or enumerated.
               </p>
             </div>
           </div>
@@ -1620,14 +1604,14 @@ function AppContent() {
 
       <Modal
         open={dialog === "limits"}
-        title="Room for the good stuff."
-        subtitle="Generous enough for a handoff. Thoughtful enough to stay fast."
+        title="Upload limits"
+        subtitle="File counts, archive sizes, and retention windows."
         onClose={() => setDialog(null)}
       >
         <div className="limits-table">
           {[
             ["Files per share", "500 files"],
-            ["Cloud upload limit", "50 MB compressed"],
+            ["Upload limit", "50 MB compressed"],
             ["Extracted ZIP limit", "150 MB"],
             ["Text preview & context budget", "512 KB"],
             ["Link expiration", "24 hours, 7 or 30 days"],
@@ -1641,16 +1625,16 @@ function AppContent() {
         <div className="info-note">
           <ShieldCheck size={17} />
           <p>
-            All file types can be stored. Code, Markdown, images, and PDFs have
-            focused previews. Every share includes a short cloud link and QR code.
+            All file types can be stored. Code, Markdown, images, and PDFs
+            support inline previews.
           </p>
         </div>
       </Modal>
 
       <Modal
         open={dialog === "images"}
-        title="Every image deserves a good home."
-        subtitle="A clean, scrollable gallery. Shared in the cloud."
+        title="Image gallery"
+        subtitle="Bundle images into a single browsable link."
         onClose={() => setDialog(null)}
       >
         <button
@@ -1660,8 +1644,8 @@ function AppContent() {
           <span>
             <ImageIcon size={34} strokeWidth={1.3} />
           </span>
-          <strong>A little collection. A lovely gallery.</strong>
-          <p>Choose your images to create a cloud gallery link.</p>
+          <strong>Select images to share</strong>
+          <p>Create a multi-image gallery link.</p>
           <span className="secondary-button">
             <Plus size={14} />
             Choose images
@@ -1676,8 +1660,8 @@ function AppContent() {
 
       <Modal
         open={dialog === "pdf"}
-        title="A little more room for your documents."
-        subtitle="A focused reader. Hosted online. One simple handoff."
+        title="PDF workspace"
+        subtitle="Share a document with an inline reader."
         onClose={() => setDialog(null)}
       >
         <button
@@ -1687,9 +1671,9 @@ function AppContent() {
           <span>
             <FileText size={34} strokeWidth={1.3} />
           </span>
-          <strong>Give your PDF a place to land.</strong>
+          <strong>Select a PDF to share</strong>
           <p>
-            Read, zoom, search, and download from any device or browser.
+            View, zoom, search, and download in the browser.
           </p>
           <span className="secondary-button">
             <Plus size={14} />
@@ -1708,8 +1692,8 @@ function AppContent() {
 
       <Modal
         open={dialog === "qr"}
-        title="Scan from any device."
-        subtitle={qrTarget?.name || "Your cloud share, ready to scan."}
+        title="QR code"
+        subtitle={qrTarget?.name || "Scan to open share"}
         onClose={() => setDialog(null)}
       >
         <div className="qr-content">
@@ -1722,8 +1706,7 @@ function AppContent() {
                 />
               </div>
               <p>
-                Scan with any phone camera to open this cloud share from any
-                network.
+                Scan with a phone camera to open this share link.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <button
@@ -1775,7 +1758,7 @@ function AppContent() {
 
       <Modal
         open={searchOpen}
-        title="A shortcut to the good stuff."
+        title="Quick actions"
         onClose={() => setSearchOpen(false)}
       >
         <div className="command-search">
@@ -1791,7 +1774,7 @@ function AppContent() {
         </div>
         <div className="search-results">
           <span className="search-results-label">
-            {searchTerm ? "MATCHING RESULTS" : "JUMP RIGHT IN"}
+            {searchTerm ? "MATCHING RESULTS" : "ACTIONS"}
           </span>
           {searchActions.map((action, index) => (
             <button
@@ -1819,7 +1802,7 @@ function AppContent() {
 
       <Modal
         open={!!lockedShare}
-        title="A little privacy goes a long way."
+        title="Password required"
         subtitle={`${lockedShare?.name || "This share"} is password protected.`}
         onClose={() => {
           setLockedShare(null);
@@ -1868,7 +1851,7 @@ function AppContent() {
             ) : (
               <LockKeyhole size={16} />
             )}
-            Open cloud share
+            Open share
             <ArrowRight size={16} />
           </button>
           <p className="modal-small-note">

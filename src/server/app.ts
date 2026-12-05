@@ -257,48 +257,31 @@ export async function createZipLinkApp(options: CreateAppOptions = {}): Promise<
     next();
   });
 
-  // Serve bundled browser OCR runtime & English language data strictly from local node_modules
-  // so optional OCR never contacts external CDNs or third-party services.
-  const tesseractWorkerPath = path.resolve(
-    process.cwd(),
-    'node_modules/tesseract.js/dist/worker.min.js',
-  );
-  const tesseractCoreDir = path.resolve(process.cwd(), 'node_modules/tesseract.js-core');
-  const tesseractEngDataPath = path.resolve(
-    process.cwd(),
-    'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
-  );
+  // Serve optional browser OCR runtime & English language data from external CDN at runtime
+  // so multi-megabyte WASM and traineddata assets are never bundled into the production image.
+  const OCR_WORKER_CDN_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/worker.min.js';
+  const OCR_CORE_CDN_BASE = 'https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0';
+  const OCR_ENG_DATA_CDN_URL =
+    'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int/eng.traineddata.gz';
 
   app.get('/ocr-assets/worker.min.js', (_req, res) => {
-    if (!fs.existsSync(tesseractWorkerPath)) {
-      res.status(404).type('text/plain').send('OCR worker not available.');
-      return;
-    }
     res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.type('application/javascript; charset=utf-8').sendFile(tesseractWorkerPath);
+    res.redirect(302, OCR_WORKER_CDN_URL);
   });
 
-  app.use(
-    '/ocr-assets/core',
-    express.static(tesseractCoreDir, {
-      index: false,
-      maxAge: '1h',
-      setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.wasm')) {
-          res.setHeader('Content-Type', 'application/wasm');
-        }
-      },
-    }),
-  );
-
-  app.get('/ocr-assets/tessdata/eng.traineddata.gz', (_req, res) => {
-    if (!fs.existsSync(tesseractEngDataPath)) {
-      res.status(404).type('text/plain').send('English OCR traineddata not available.');
+  app.get('/ocr-assets/core/:asset', (req, res) => {
+    const asset = req.params.asset;
+    if (!/^[A-Za-z0-9._-]+$/.test(asset) || asset.includes('..')) {
+      res.status(400).type('text/plain').send('Invalid OCR core asset.');
       return;
     }
     res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.setHeader('Content-Type', 'application/gzip');
-    res.sendFile(tesseractEngDataPath);
+    res.redirect(302, `${OCR_CORE_CDN_BASE}/${asset}`);
+  });
+
+  app.get('/ocr-assets/tessdata/eng.traineddata.gz', (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.redirect(302, OCR_ENG_DATA_CDN_URL);
   });
 
   // Size JSON body limit to comfortably accept text edits up to maxTextPreviewBytes

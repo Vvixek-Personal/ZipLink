@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Clock3, Hourglass, TimerOff } from 'lucide-react';
+import { Clock3, Hourglass, TimerOff } from './Icons';
 import { motion } from 'motion/react';
 import type { ExpiryOption } from '../shared/types.ts';
 import {

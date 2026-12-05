@@ -1,9 +1,0 @@
-{
-  "service": "ziplink",
-  "version": 3,
-  "features": {
-    "markdownPreview": true,
-    "jsonTree": true,
-    "extendExpiry": ["24h", "7d", "30d"]
-  }
-}
