@@ -166,3 +166,14 @@ API: `POST /api/shares/github` with JSON
 share-creation response, including `shareUrl`. Server-side downloads are restricted
 to GitHub's archive host, do not follow redirects, are streamed with a byte limit,
 and time out after 90 seconds.
+
+---
+
+## Creator & Brand
+
+**Created and maintained by Vivek Singh**  
+**Glow Labs** — independent software projects and product experiments.
+
+- GitHub: [@Vvixek-Personal](https://github.com/Vvixek-Personal)
+
+© 2026 Vivek Singh · Glow Labs. All rights reserved unless a separate license in this repository states otherwise.
