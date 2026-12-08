@@ -9,7 +9,11 @@ import {
   writeBatch,
 } from '@firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
-import { computeExtendedExpiry } from './liveShares';
+import {
+  computeExtendedExpiry,
+  FIRESTORE_QUOTA_MESSAGE,
+  isFirestoreQuotaExceeded,
+} from './liveShares';
 import type { ExpiryOption } from '../shared/types';
 import type { CloudShareRecord, ShareKind, WorkspaceFile } from '../types';
 
@@ -17,9 +21,13 @@ export const MAX_UPLOAD = 50 * 1024 * 1024;
 const MAX_EXTRACTED = 150 * 1024 * 1024;
 const CHUNK_RAW_BYTES = 550 * 1024;
 const MAX_CHUNKS = 100;
+const LEGACY_RULES_COOLDOWN_MS = 5 * 60 * 1000;
+const MAX_LEGACY_CLONE_BYTES = 4 * 1024 * 1024;
 const SHARE_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const TEXT_EXT =
   /\.(txt|md|mdx|json|js|jsx|ts|tsx|css|scss|html|xml|svg|yml|yaml|py|sh|toml|sql|csv|gitignore|env|lock|rs|go|java|c|cpp|h)$/i;
+
+let legacyRulesCooldownUntil = 0;
 
 export function formatBytes(bytes: number) {
   if (!bytes) return '0 KB';
@@ -292,7 +300,7 @@ export async function zipFiles(files: WorkspaceFile[]): Promise<Blob> {
   return zip.generateAsync({
     type: 'blob',
     compression: 'DEFLATE',
-    compressionOptions: { level: 6 },
+    compressionOptions: { level: 9 },
   });
 }
 
@@ -391,41 +399,65 @@ export async function createCloudShare(params: {
   };
 
   let createdWithOwnerMeta = false;
-  try {
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'shares', shareId), {
-      ...baseShareDoc,
-      lastActionId: '',
-    });
-    batch.set(doc(db, 'shares', shareId, 'meta', 'owner'), {
-      shareId,
-      ownerTokenHash,
-      createdAt: serverTimestamp(),
-    });
-    await batch.commit();
-    createdWithOwnerMeta = true;
-  } catch (error) {
-    if (isFirestorePermissionDenied(error)) {
-      try {
-        await setDoc(doc(db, 'shares', shareId), baseShareDoc);
-      } catch (fallbackError) {
-        handleFirestoreError(fallbackError, OperationType.CREATE, sharePath);
+  const shouldSkipOwnerBatch = Date.now() < legacyRulesCooldownUntil;
+  if (shouldSkipOwnerBatch) {
+    try {
+      await setDoc(doc(db, 'shares', shareId), baseShareDoc);
+    } catch (error) {
+      if (isFirestoreQuotaExceeded(error)) {
+        throw new Error(FIRESTORE_QUOTA_MESSAGE);
       }
-    } else {
       handleFirestoreError(error, OperationType.CREATE, sharePath);
+    }
+  } else {
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'shares', shareId), {
+        ...baseShareDoc,
+        lastActionId: '',
+      });
+      batch.set(doc(db, 'shares', shareId, 'meta', 'owner'), {
+        shareId,
+        ownerTokenHash,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      createdWithOwnerMeta = true;
+    } catch (error) {
+      if (isFirestoreQuotaExceeded(error)) {
+        throw new Error(FIRESTORE_QUOTA_MESSAGE);
+      }
+      if (isFirestorePermissionDenied(error)) {
+        legacyRulesCooldownUntil = Date.now() + LEGACY_RULES_COOLDOWN_MS;
+        try {
+          await setDoc(doc(db, 'shares', shareId), baseShareDoc);
+        } catch (fallbackError) {
+          if (isFirestoreQuotaExceeded(fallbackError)) {
+            throw new Error(FIRESTORE_QUOTA_MESSAGE);
+          }
+          handleFirestoreError(fallbackError, OperationType.CREATE, sharePath);
+        }
+      } else {
+        handleFirestoreError(error, OperationType.CREATE, sharePath);
+      }
     }
   }
 
-  // Upload chunks in parallel batches of 5 to keep Firestore writes fast and smooth
+  // Upload chunks in small parallel batches and abort immediately on quota errors
   let uploaded = 0;
-  const batchSize = 5;
+  let quotaAborted = false;
+  const batchSize = 4;
   for (let start = 0; start < chunkCount; start += batchSize) {
+    if (quotaAborted) {
+      throw new Error(FIRESTORE_QUOTA_MESSAGE);
+    }
     const indices = Array.from(
       { length: Math.min(batchSize, chunkCount - start) },
       (_, offset) => start + offset,
     );
     await Promise.all(
       indices.map(async (index) => {
+        if (quotaAborted) return;
         const slice = payloadBytes.subarray(
           index * CHUNK_RAW_BYTES,
           Math.min(payloadBytes.byteLength, (index + 1) * CHUNK_RAW_BYTES),
@@ -440,6 +472,10 @@ export async function createCloudShare(params: {
             createdAt: serverTimestamp(),
           });
         } catch (error) {
+          if (isFirestoreQuotaExceeded(error)) {
+            quotaAborted = true;
+            throw new Error(FIRESTORE_QUOTA_MESSAGE);
+          }
           handleFirestoreError(error, OperationType.CREATE, chunkPath);
         }
         uploaded += 1;
@@ -473,16 +509,20 @@ export async function createCloudShare(params: {
 
 export async function fetchCloudShareMeta(
   shareId: string,
-  options?: { allowExpired?: boolean },
+  options?: { allowExpired?: boolean; fromServer?: boolean },
 ): Promise<CloudShareRecord> {
   if (!SHARE_ID_RE.test(shareId)) {
     throw new Error('This share link is not valid.');
   }
   const sharePath = `shares/${shareId}`;
+  const docRef = doc(db, 'shares', shareId);
   let snap;
   try {
-    snap = await getDocFromServer(doc(db, 'shares', shareId));
+    snap = options?.fromServer ? await getDocFromServer(docRef) : await getDoc(docRef);
   } catch (error) {
+    if (isFirestoreQuotaExceeded(error)) {
+      throw new Error(FIRESTORE_QUOTA_MESSAGE);
+    }
     handleFirestoreError(error, OperationType.GET, sharePath);
   }
   if (!snap.exists()) {
@@ -579,7 +619,7 @@ export async function extendCloudShareExpiry(params: {
     });
     await batch.commit();
 
-    const refreshed = await fetchCloudShareMeta(shareId, { allowExpired: true });
+    const refreshed = await fetchCloudShareMeta(shareId, { allowExpired: true, fromServer: true });
     return {
       mode: 'updated',
       record: {
@@ -590,16 +630,24 @@ export async function extendCloudShareExpiry(params: {
       previousShareId: shareId,
     };
   } catch (error) {
+    if (isFirestoreQuotaExceeded(error)) {
+      throw new Error(FIRESTORE_QUOTA_MESSAGE);
+    }
     if (!isFirestorePermissionDenied(error)) {
       handleFirestoreError(error, OperationType.UPDATE, `shares/${shareId}`);
     }
   }
 
   // Fallback when legacy deployed Firestore rules have `allow update: if false`:
-  // clone encrypted/compressed chunks into a fresh extended share document.
+  // clone encrypted/compressed chunks into a fresh extended share document (capped at 4 MB to protect write quota).
   onProgress?.('Reading existing archive chunks...');
   const currentMeta = await fetchCloudShareMeta(shareId);
   const chunkCount = Math.max(1, currentMeta.chunkCount);
+  if (currentMeta.compressedSizeBytes > MAX_LEGACY_CLONE_BYTES || chunkCount > 8) {
+    throw new Error(
+      'Could not extend in-place because updated Firestore rules are not deployed yet. Publish firestore.rules to extend shares larger than 4 MB with a single write.',
+    );
+  }
   const chunkPayloads: string[] = new Array(chunkCount);
   const readBatchSize = 6;
   for (let start = 0; start < chunkCount; start += readBatchSize) {
@@ -660,27 +708,51 @@ export async function extendCloudShareExpiry(params: {
     await batch.commit();
     createdWithMeta = true;
   } catch (err) {
+    if (isFirestoreQuotaExceeded(err)) {
+      throw new Error(FIRESTORE_QUOTA_MESSAGE);
+    }
     if (isFirestorePermissionDenied(err)) {
-      await setDoc(doc(db, 'shares', newShareId), baseShareDoc);
+      legacyRulesCooldownUntil = Date.now() + LEGACY_RULES_COOLDOWN_MS;
+      try {
+        await setDoc(doc(db, 'shares', newShareId), baseShareDoc);
+      } catch (fallbackErr) {
+        if (isFirestoreQuotaExceeded(fallbackErr)) {
+          throw new Error(FIRESTORE_QUOTA_MESSAGE);
+        }
+        handleFirestoreError(fallbackErr, OperationType.CREATE, `shares/${newShareId}`);
+      }
     } else {
       handleFirestoreError(err, OperationType.CREATE, `shares/${newShareId}`);
     }
   }
 
-  const writeBatchSize = 5;
+  let quotaAborted = false;
+  const writeBatchSize = 4;
   for (let start = 0; start < chunkCount; start += writeBatchSize) {
+    if (quotaAborted) {
+      throw new Error(FIRESTORE_QUOTA_MESSAGE);
+    }
     const indices = Array.from(
       { length: Math.min(writeBatchSize, chunkCount - start) },
       (_, offset) => start + offset,
     );
     await Promise.all(
       indices.map(async (index) => {
-        await setDoc(doc(db, 'shares', newShareId, 'chunks', `c_${index}`), {
-          shareId: newShareId,
-          index,
-          data: chunkPayloads[index],
-          createdAt: serverTimestamp(),
-        });
+        if (quotaAborted) return;
+        try {
+          await setDoc(doc(db, 'shares', newShareId, 'chunks', `c_${index}`), {
+            shareId: newShareId,
+            index,
+            data: chunkPayloads[index],
+            createdAt: serverTimestamp(),
+          });
+        } catch (err) {
+          if (isFirestoreQuotaExceeded(err)) {
+            quotaAborted = true;
+            throw new Error(FIRESTORE_QUOTA_MESSAGE);
+          }
+          handleFirestoreError(err, OperationType.CREATE, `shares/${newShareId}/chunks/c_${index}`);
+        }
       }),
     );
   }
@@ -743,13 +815,16 @@ export async function revokeCloudShare(params: {
     });
     await batch.commit();
 
-    const refreshed = await fetchCloudShareMeta(shareId, { allowExpired: true });
+    const refreshed = await fetchCloudShareMeta(shareId, { allowExpired: true, fromServer: true });
     return {
       ...refreshed,
       ownerToken: token,
       ownerTokenFingerprint: await computeTokenFingerprint(token),
     };
   } catch (error) {
+    if (isFirestoreQuotaExceeded(error)) {
+      throw new Error(FIRESTORE_QUOTA_MESSAGE);
+    }
     if (isFirestorePermissionDenied(error)) {
       throw new Error(
         'Could not revoke share. Either the editing token did not match or updated firestore.rules must be deployed to Firebase.',
@@ -790,6 +865,9 @@ export async function openCloudShare(params: {
         try {
           snap = await getDoc(doc(db, 'shares', record.shareId, 'chunks', chunkId));
         } catch (error) {
+          if (isFirestoreQuotaExceeded(error)) {
+            throw new Error(FIRESTORE_QUOTA_MESSAGE);
+          }
           handleFirestoreError(error, OperationType.GET, chunkPath);
         }
         if (!snap.exists()) {

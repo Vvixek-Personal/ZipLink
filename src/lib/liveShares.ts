@@ -2,10 +2,64 @@ import type { ExpiryOption } from '../shared/types';
 import type { CloudShareRecord, LiveShareEntry } from '../types';
 
 export const LIVE_SHARES_STORAGE_KEY = 'ziplink-live-shares-v1';
+export const LIVE_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
+export const FIRESTORE_QUOTA_MESSAGE =
+  'Daily database write limit reached. Free-tier write quota resets at midnight Pacific — try again after reset or upgrade the database plan.';
 const MAX_STORED_SHARES = 60;
 const DAY_MS = 86_400_000;
 const MAX_EXPIRY_DAYS = 30;
 const SHARE_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
+
+export function isFirestoreQuotaExceeded(error: unknown): boolean {
+  const code = (error as { code?: string } | null)?.code;
+  if (code === 'resource-exhausted') return true;
+  const msg = error instanceof Error ? error.message : String(error || '');
+  return /resource[_-]exhausted|quota limit exceeded|free daily (?:write|read) units/i.test(msg);
+}
+
+export function formatShareErrorMessage(error: unknown, fallback: string): string {
+  const raw = error instanceof Error ? error.message : String(error || '');
+  if (!raw) return fallback;
+
+  let extracted = raw;
+  try {
+    const parsed = JSON.parse(raw) as { error?: string };
+    if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
+      extracted = parsed.error;
+    }
+  } catch {
+    // Plain text or FirebaseError message
+  }
+
+  if (isFirestoreQuotaExceeded(error) || isFirestoreQuotaExceeded(extracted)) {
+    return FIRESTORE_QUOTA_MESSAGE;
+  }
+  if (/missing or insufficient permissions|permission[_-]denied/i.test(extracted)) {
+    return 'Sharing permissions are unavailable right now. Check that Firestore rules are deployed.';
+  }
+  if (/the client is offline|network request failed|unavailable/i.test(extracted)) {
+    return 'Could not reach the sharing database right now. Check your connection and try again.';
+  }
+  return extracted;
+}
+
+export function shouldSyncLiveShareEntry(
+  entry: LiveShareEntry,
+  options?: { force?: boolean; nowMs?: number },
+): boolean {
+  if (options?.force) return true;
+  if (entry.syncStatus === 'missing' || entry.syncStatus === 'revoked') {
+    return false;
+  }
+  const nowMs = options?.nowMs ?? Date.now();
+  if (!Number.isFinite(entry.expiresAtMs) || entry.expiresAtMs <= nowMs) {
+    return false;
+  }
+  if (entry.lastSyncedAtMs && nowMs - entry.lastSyncedAtMs < LIVE_SYNC_COOLDOWN_MS) {
+    return false;
+  }
+  return true;
+}
 
 export function parseShareIdInput(rawInput: string): string | null {
   const trimmed = rawInput.trim();

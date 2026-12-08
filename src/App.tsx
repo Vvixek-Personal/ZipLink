@@ -58,11 +58,14 @@ import { LiveSharesView } from "./components/LiveSharesView";
 import { ShareDetailsModal } from "./components/ShareDetailsModal";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import {
+  formatShareErrorMessage,
   getLiveShareState,
+  isFirestoreQuotaExceeded,
   loadLiveShares,
   mergeRemoteShareMeta,
   removeLiveShareEntry,
   saveLiveShares,
+  shouldSyncLiveShareEntry,
   updateLiveShareOwnerToken,
   upsertLiveShare,
 } from "./lib/liveShares";
@@ -121,20 +124,7 @@ function isLiveRoute(): boolean {
 }
 
 function formatFriendlyError(error: unknown, fallback: string): string {
-  const raw = error instanceof Error ? error.message : String(error || "");
-  if (!raw) return fallback;
-  try {
-    const parsed = JSON.parse(raw) as { error?: string };
-    if (parsed && typeof parsed.error === "string") {
-      if (parsed.error.includes("Missing or insufficient permissions")) {
-        return "Sharing permissions are unavailable right now. Check that Firestore rules are deployed.";
-      }
-      return parsed.error;
-    }
-  } catch {
-    // Not a JSON FirestoreErrorInfo payload
-  }
-  return raw;
+  return formatShareErrorMessage(error, fallback);
 }
 
 function AppContent() {
@@ -219,28 +209,43 @@ function AppContent() {
     saveLiveShares(liveShares);
   }, [liveShares]);
 
-  const refreshLiveShares = async () => {
+  const refreshLiveShares = async (force = false) => {
     const current = liveSharesRef.current;
     if (!current.length || liveSyncing) return;
+    const nowMs = Date.now();
+    const targets = current.filter((entry) =>
+      shouldSyncLiveShareEntry(entry, { force, nowMs }),
+    );
+    if (!targets.length) return;
+
+    const targetIds = new Set(targets.map((entry) => entry.shareId));
     setLiveSyncing(true);
+    let quotaHit = false;
     try {
-      const updated = await Promise.all(
-        current.map(async (entry) => {
+      const refreshedById = new Map<string, LiveShareEntry>();
+      await Promise.all(
+        targets.map(async (entry) => {
           try {
             const remote = await fetchCloudShareMeta(entry.shareId, {
               allowExpired: true,
+              fromServer: force,
             });
-            return mergeRemoteShareMeta(entry, remote);
+            refreshedById.set(entry.shareId, mergeRemoteShareMeta(entry, remote));
           } catch (error) {
+            if (isFirestoreQuotaExceeded(error)) {
+              quotaHit = true;
+            }
             const msg = error instanceof Error ? error.message : "";
             const isMissing = /does not exist|not valid/i.test(msg);
-            return mergeRemoteShareMeta(
-              entry,
-              null,
-              isMissing ? "missing" : "stale",
+            refreshedById.set(
+              entry.shareId,
+              mergeRemoteShareMeta(entry, null, isMissing ? "missing" : "stale"),
             );
           }
         }),
+      );
+      const updated = liveSharesRef.current.map((entry) =>
+        targetIds.has(entry.shareId) ? refreshedById.get(entry.shareId) || entry : entry,
       );
       setLiveShares(updated);
       setDetailsTarget((prev) =>
@@ -248,6 +253,9 @@ function AppContent() {
           ? updated.find((item) => item.shareId === prev.shareId) || prev
           : null,
       );
+      if (force && quotaHit) {
+        notify(formatFriendlyError(new Error("resource-exhausted"), "Quota limit reached."), true);
+      }
     } finally {
       setLiveSyncing(false);
     }
@@ -1662,7 +1670,7 @@ function AppContent() {
             shares={liveShares}
             syncing={liveSyncing}
             busyShareId={liveBusyId}
-            onRefresh={refreshLiveShares}
+            onRefresh={() => refreshLiveShares(true)}
             onNewShare={goHome}
             onOpenShare={(entry) => void handleOpenLiveShare(entry)}
             onOpenQr={openQr}

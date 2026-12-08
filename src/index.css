@@ -75,39 +75,41 @@ html.dark {
   color: var(--ink);
   color-scheme: dark;
 }
-* {
-  box-sizing: border-box;
-}
-body {
-  margin: 0;
-  min-width: 360px;
-}
-button,
-input,
-select,
-textarea {
-  font: inherit;
-}
-button,
-a,
-input,
-select,
-textarea {
-  -webkit-tap-highlight-color: transparent;
-}
-button {
-  cursor: pointer;
-  border: 0;
-  background: transparent;
-  color: inherit;
-}
-button,
-a {
-  touch-action: manipulation;
-}
-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    min-width: 360px;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button {
+    cursor: pointer;
+    border: 0;
+    background: transparent;
+    color: inherit;
+  }
+  button,
+  a {
+    touch-action: manipulation;
+  }
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
 }
 button,
 a,

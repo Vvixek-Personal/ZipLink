@@ -2,14 +2,19 @@ import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
   computeExtendedExpiry,
+  FIRESTORE_QUOTA_MESSAGE,
+  formatShareErrorMessage,
   getLiveShareState,
   inferExpiryOption,
+  isFirestoreQuotaExceeded,
   LIVE_SHARES_STORAGE_KEY,
+  LIVE_SYNC_COOLDOWN_MS,
   loadLiveShares,
   mergeRemoteShareMeta,
   parseShareIdInput,
   removeLiveShareEntry,
   saveLiveShares,
+  shouldSyncLiveShareEntry,
   updateLiveShareOwnerToken,
   upsertLiveShare,
 } from "../src/lib/liveShares";
@@ -182,3 +187,81 @@ describe("Live share state & list persistence helpers", () => {
     assert.equal(list.length, 0);
   });
 });
+
+describe("Quota error normalization & live-share sync cooldown", () => {
+  it("detects quota errors from Firebase code, plain messages, and JSON payloads", () => {
+    assert.equal(
+      isFirestoreQuotaExceeded({ code: "resource-exhausted", message: "Quota exceeded" }),
+      true,
+    );
+    assert.equal(
+      isFirestoreQuotaExceeded(
+        new Error(
+          "Quota limit exceeded. Cause - Quota exceeded for quota metric 'Free daily write units per project (free tier database)'",
+        ),
+      ),
+      true,
+    );
+    assert.equal(isFirestoreQuotaExceeded(new Error("permission-denied")), false);
+
+    const wrapped = new Error(
+      JSON.stringify({
+        error: "FirebaseError: [code=resource-exhausted]: Quota limit exceeded.",
+        operationType: "create",
+        path: "shares/abc",
+      }),
+    );
+    assert.equal(formatShareErrorMessage(wrapped, "Fallback"), FIRESTORE_QUOTA_MESSAGE);
+
+    const permWrapped = new Error(
+      JSON.stringify({
+        error: "Missing or insufficient permissions.",
+        operationType: "get",
+        path: "shares/abc",
+      }),
+    );
+    assert.match(formatShareErrorMessage(permWrapped, "Fallback"), /Firestore rules/);
+  });
+
+  it("skips redundant background syncs for missing, revoked, expired, or recently synced entries unless forced", () => {
+    const now = 1_750_000_000_000;
+    const base: LiveShareEntry = {
+      ...makeRecord({ expiresAtMs: now + 3 * DAY_MS }),
+      savedAtMs: now - 10 * 60_000,
+      lastSyncedAtMs: now - 60_000,
+      syncStatus: "synced",
+    };
+
+    assert.equal(shouldSyncLiveShareEntry(base, { nowMs: now }), false);
+    assert.equal(shouldSyncLiveShareEntry(base, { nowMs: now, force: true }), true);
+    assert.equal(
+      shouldSyncLiveShareEntry(
+        { ...base, lastSyncedAtMs: now - LIVE_SYNC_COOLDOWN_MS - 1 },
+        { nowMs: now },
+      ),
+      true,
+    );
+    assert.equal(
+      shouldSyncLiveShareEntry(
+        { ...base, lastSyncedAtMs: now - LIVE_SYNC_COOLDOWN_MS - 1, syncStatus: "revoked" },
+        { nowMs: now },
+      ),
+      false,
+    );
+    assert.equal(
+      shouldSyncLiveShareEntry(
+        { ...base, lastSyncedAtMs: now - LIVE_SYNC_COOLDOWN_MS - 1, syncStatus: "missing" },
+        { nowMs: now },
+      ),
+      false,
+    );
+    assert.equal(
+      shouldSyncLiveShareEntry(
+        { ...base, lastSyncedAtMs: now - LIVE_SYNC_COOLDOWN_MS - 1, expiresAtMs: now - 1000 },
+        { nowMs: now },
+      ),
+      false,
+    );
+  });
+});
+
