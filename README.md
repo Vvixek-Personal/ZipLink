@@ -1,4 +1,35 @@
+<div align="center">
+
 # ZipLink
+
+### Turn ZIP archives and PDFs into expiring share pages with browsable files and structured context.
+
+<sub>WEB APPLICATION · A project by **Vivek Singh / Glow Labs**</sub>
+
+<br/><br/>
+
+<img src="https://img.shields.io/badge/REACT-19-61DAFB?style=for-the-badge" alt="REACT 19" />
+<img src="https://img.shields.io/badge/TYPESCRIPT-WEB-3178C6?style=for-the-badge" alt="TYPESCRIPT WEB" />
+<img src="https://img.shields.io/badge/NODE.JS-SERVER-339933?style=for-the-badge" alt="NODE.JS SERVER" />
+<img src="https://img.shields.io/badge/ZIP%20%2B%20PDF-WORKSPACE-D83B01?style=for-the-badge" alt="ZIP + PDF WORKSPACE" />
+
+<br/><br/>
+
+<a href="https://github.com/Vvixek-Personal/ZipLink"><img src="https://img.shields.io/badge/EXPLORE%20SOURCE-24292F?style=for-the-badge&logo=github&logoColor=white" alt="EXPLORE SOURCE" /></a>
+&nbsp;
+<a href="https://github.com/Vvixek-Personal/ZipLink#local-run-instructions"><img src="https://img.shields.io/badge/GET%20STARTED-2563EB?style=for-the-badge&logo=rocket&logoColor=white" alt="GET STARTED" /></a>
+&nbsp;
+<a href="https://github.com/Vvixek-Personal/ZipLink/issues"><img src="https://img.shields.io/badge/ISSUES%20%26%20FEEDBACK-7C3AED?style=for-the-badge&logo=github&logoColor=white" alt="ISSUES & FEEDBACK" /></a>
+&nbsp;
+<a href="https://github.com/Vvixek-Personal"><img src="https://img.shields.io/badge/CONNECT%20WITH%20ME-0F766E?style=for-the-badge&logo=github&logoColor=white" alt="CONNECT WITH ME" /></a>
+
+<br/><br/>
+
+<sub>Created and maintained by **Vivek Singh · Glow Labs**</sub>
+
+</div>
+
+---
 
 ZipLink turns an uploaded `.zip` archive or single `.pdf` document into an unlisted, expiring web share page containing a browsable file tree, syntax-highlighted code viewer, owner-authorized code editor with diff & restore, a browser-side PDF reader with page-to-image export and optional local OCR, individual and full edited ZIP downloads, a machine-readable `manifest.json`, and a deterministic `context.md` file built from readable UTF-8 text files.
 
@@ -169,11 +200,36 @@ and time out after 90 seconds.
 
 ---
 
-## Creator & Brand
+---
 
-**Created and maintained by Vivek Singh**  
-**Glow Labs** — independent software projects and product experiments.
+## ✦ Connect with me
 
-- GitHub: [@Vvixek-Personal](https://github.com/Vvixek-Personal)
+<div align="center">
 
-© 2026 Vivek Singh · Glow Labs. All rights reserved unless a separate license in this repository states otherwise.
+<a href="https://github.com/Vvixek-Personal">
+  <img src="https://avatars.githubusercontent.com/u/291766505?v=4" alt="Vivek Singh — GitHub profile avatar" width="112" />
+</a>
+
+### Vivek Singh
+
+**Glow Labs** · Independent software projects and product experiments
+
+<a href="https://github.com/Vvixek-Personal">
+  <img src="https://img.shields.io/badge/GITHUB-@Vvixek-Personal-181717?style=for-the-badge&logo=github&logoColor=white" alt="Visit Vivek Singh on GitHub" />
+</a>
+&nbsp;
+<a href="https://github.com/Vvixek-Personal?tab=repositories">
+  <img src="https://img.shields.io/badge/ALL%20PROJECTS-EXPLORE-4C6EF5?style=for-the-badge&logo=github&logoColor=white" alt="Explore all public repositories" />
+</a>
+
+<br/><br/>
+
+[GitHub Profile](https://github.com/Vvixek-Personal) · [All Repositories](https://github.com/Vvixek-Personal?tab=repositories) · [ZipLink Source Code](https://github.com/Vvixek-Personal/ZipLink)
+
+<br/>
+
+<sub>Built and maintained by **Vivek Singh · Glow Labs**</sub>
+
+</div>
+
+© 2026 Vivek Singh · Glow Labs.
